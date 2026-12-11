@@ -1,5 +1,4 @@
 import {
-  daysSince,
   estadoContato,
   paraReativar,
   priorityScore,
@@ -43,7 +42,7 @@ export const SECAO_DICA: Record<Secao, string> = {
   responder: "Ele falou por último. Os mais recentes primeiro.",
   quentes: "Cada um precisa de um próximo passo marcado.",
   retomar:
-    "Sem resposta há 4 dias ou mais. Abra a ficha e gere a mensagem. Depois da despedida, marque Frio confirmado.",
+    "Sem resposta, e já é dia da próxima mensagem. Abra a ficha e gere a mensagem. Depois da despedida o lead sai da fila sozinho.",
   primeiro_whatsapp: "Não passe de uns 20 contatos novos por dia no WhatsApp.",
   primeiro_instagram: "Pelo direct; depois toque em \"Já enviei pelo Instagram\".",
   reativar: "Alugou há mais de 30 dias e não recebeu nada nosso desde então.",
@@ -53,10 +52,19 @@ export const SECAO_DICA: Record<Secao, string> = {
 export const META_PRIMEIRO_WHATSAPP = 15;
 export const META_PRIMEIRO_INSTAGRAM = 10;
 
-/** Cadência combinada (e seguida pela IA): 2ª aos 4 dias, 3ª aos 10, despedida aos 20. */
+/**
+ * Cadência combinada (e seguida pela IA, que conta as mensagens na conversa):
+ * 1º toque = primeiro contato; 2ª aos 4 dias, 3ª aos 10, despedida (4º toque)
+ * aos 20 — dias contados do 1º toque sem resposta. Depois do 4º toque o lead
+ * sai de "Retomar contato".
+ */
 export const DIAS_SEGUNDA = 4;
 export const DIAS_TERCEIRA = 10;
 export const DIAS_DESPEDIDA = 20;
+/** Último toque da cadência (a despedida). */
+export const TOQUES_MAX = 4;
+/** Intervalo mínimo entre dois toques, mesmo com a cadência atrasada. */
+export const DIAS_MIN_ENTRE_TOQUES = DIAS_SEGUNDA;
 
 export type ItemFila = {
   leadId: string;
@@ -78,6 +86,13 @@ export type LinhaFila = {
   analysis: LeadAnalysis | null;
   rentals: LeadRentals | null;
 };
+
+/**
+ * Horários (ISO) das nossas mensagens de WhatsApp mandadas DEPOIS da última
+ * resposta do lead (ou todas, se ele nunca respondeu), por lead. Vem de
+ * `wa_messages` (direction = 'out'); só os leads em "aguardando ele" precisam.
+ */
+export type SaidasPorLead = Map<string, string[]>;
 
 /** Sábado ou domingo em São Paulo: sem fila (o dono trabalha leads só em dias úteis). */
 export function fimDeSemanaSP(agora: Date = new Date()): boolean {
@@ -107,16 +122,92 @@ function ultimaSaida(lead: Lead): string | null {
   return a > b ? a : b;
 }
 
-export function etapaRetomar(dias: number): string {
-  if (dias >= DIAS_DESPEDIDA) return "despedida";
-  if (dias >= DIAS_TERCEIRA) return "3ª mensagem";
+/** Dia (aaaa-mm-dd) em São Paulo de um instante. */
+function diaSP(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+}
+
+export type Toques = {
+  /** Quantos toques nossos sem resposta: dias distintos com mensagem nossa. */
+  n: number;
+  /** Instante do 1º toque sem resposta (de onde a cadência conta). */
+  primeiro: string;
+};
+
+/**
+ * Toques sem resposta. Um toque é um DIA com mensagem nossa, não uma
+ * mensagem: a tabela de preços sai em várias bolhas, e duas mensagens no mesmo
+ * dia continuam sendo uma tentativa. Conta o WhatsApp (`saidas`, já filtradas
+ * para depois da última resposta) e o "Já enviei pelo Instagram".
+ *
+ * Sem nada registrado (contadores do lead à frente das mensagens
+ * sincronizadas), vale um toque na nossa última saída: se o lead está em
+ * "aguardando ele", ao menos uma mensagem nossa existe.
+ */
+export function contarToques(lead: Lead, saidas: string[] | undefined): Toques | null {
+  const resposta = lead.last_inbound_at ? new Date(lead.last_inbound_at).getTime() : null;
+  const depois = (iso: string) => resposta === null || new Date(iso).getTime() > resposta;
+
+  const instantes = (saidas ?? []).filter(depois);
+  if (lead.instagram_sent_at && depois(lead.instagram_sent_at)) {
+    instantes.push(lead.instagram_sent_at);
+  }
+  if (instantes.length === 0) {
+    const ultima = ultimaSaida(lead);
+    if (!ultima) return null;
+    instantes.push(ultima);
+  }
+
+  instantes.sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
+  const dias = new Set(instantes.map(diaSP));
+  return { n: dias.size, primeiro: instantes[0] };
+}
+
+/** Etapa da PRÓXIMA mensagem, pelo número de toques já dados; null = acabou. */
+export function etapaRetomar(toques: number): string | null {
+  if (toques >= TOQUES_MAX) return null;
+  if (toques >= 3) return "despedida";
+  if (toques === 2) return "3ª mensagem";
   return "2ª mensagem";
+}
+
+/** Dias desde o 1º toque para a próxima mensagem vencer. */
+function prazoDoToque(toques: number): number {
+  if (toques >= 3) return DIAS_DESPEDIDA;
+  if (toques === 2) return DIAS_TERCEIRA;
+  return DIAS_SEGUNDA;
+}
+
+/**
+ * Próxima mensagem de "Retomar contato", ou null se ainda não venceu ou se a
+ * cadência acabou. Vence quando passou o prazo desde o 1º toque E pelo menos
+ * `DIAS_MIN_ENTRE_TOQUES` desde o último: com a cadência atrasada, a 3ª não
+ * sai no dia seguinte à 2ª.
+ */
+export function proximoToque(
+  lead: Lead,
+  saidas: string[] | undefined,
+  agora: Date = new Date(),
+): { etapa: string; diasDoPrimeiro: number } | null {
+  const ultima = ultimaSaida(lead);
+  if (!ultima) return null;
+  const t = contarToques(lead, saidas);
+  if (!t) return null;
+  const etapa = etapaRetomar(t.n);
+  if (!etapa) return null;
+
+  const dias = (iso: string) => Math.floor((agora.getTime() - new Date(iso).getTime()) / 86_400_000);
+  const diasDoPrimeiro = dias(t.primeiro);
+  if (dias(ultima) < DIAS_MIN_ENTRE_TOQUES) return null;
+  if (diasDoPrimeiro < prazoDoToque(t.n)) return null;
+  return { etapa, diasDoPrimeiro };
 }
 
 export function montarFila(
   linhas: LinhaFila[],
   locacoes7d: number,
   agora: Date = new Date(),
+  saidasPorLead: SaidasPorLead = new Map(),
 ): FilaDoDia {
   const usados = new Set<string>();
   const pega = (l: LinhaFila) => {
@@ -147,21 +238,22 @@ export function montarFila(
     .map(pega);
 
   // 3. Retomar: a última palavra foi nossa, ele nunca respondeu depois, e já
-  // passou o prazo da próxima mensagem. Cliente ativo fica de fora (a conversa
-  // dele não é prospecção).
+  // venceu a próxima mensagem da cadência. A etapa sai do número de toques
+  // sem resposta, não dos dias: antes, quem recebeu uma mensagem há 20 dias
+  // aparecia como "despedida", e quem recebeu a despedida voltava em 4 dias
+  // como "2ª mensagem". Depois do 4º toque o lead sai daqui. Cliente ativo
+  // fica de fora (a conversa dele não é prospecção).
   const retomar = vivos
     .filter((l) => !usados.has(l.lead.id))
     .filter((l) => situacaoEfetiva(l.lead, l.rentals) !== "cliente")
-    .map((l) => ({ l, dias: daysSince(ultimaSaida(l.lead)) }))
-    .filter(
-      ({ l, dias }) =>
-        estadoContato(l.lead).estado === "aguardando_ele" &&
-        estadoContato(l.lead).canal !== null &&
-        dias !== null &&
-        dias >= DIAS_SEGUNDA,
-    )
-    .sort((a, b) => (b.dias ?? 0) - (a.dias ?? 0))
-    .map(({ l, dias }) => ({ ...pega(l), etapa: etapaRetomar(dias ?? 0) }));
+    .filter((l) => {
+      const e = estadoContato(l.lead);
+      return e.estado === "aguardando_ele" && e.canal !== null;
+    })
+    .map((l) => ({ l, prox: proximoToque(l.lead, saidasPorLead.get(l.lead.id), agora) }))
+    .filter((x): x is { l: LinhaFila; prox: NonNullable<typeof x.prox> } => x.prox !== null)
+    .sort((a, b) => b.prox.diasDoPrimeiro - a.prox.diasDoPrimeiro)
+    .map(({ l, prox }) => ({ ...pega(l), etapa: prox.etapa }));
 
   // 4. Primeiros contatos: os de maior prioridade, até a meta do dia.
   const nunca = vivos
