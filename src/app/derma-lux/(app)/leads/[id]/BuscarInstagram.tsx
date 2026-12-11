@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { instagramProfileUrl } from "@/lib/leads/instagram";
 import { montarPalpites } from "@/lib/leads/instagram-palpites";
 import { gravarRejeitados, lerRejeitados } from "@/lib/leads/instagram-rejeitados";
-import { definirInstagram } from "../../../leads-actions";
+import { definirInstagram, reanalyzeLead } from "../../../leads-actions";
 
 type Candidato = {
   handle: string;
@@ -132,6 +132,12 @@ export function BuscarInstagram({
         setErro(r.error ?? "Não consegui salvar.");
         return;
       }
+      // O @ muda o que a IA lê (canal, perfil), então a análise já roda aqui,
+      // em vez de deixar o lead só com "análise desatualizada". Sem forçar
+      // rascunho: vale a regra de sempre (triagem; mensagem só quente/morno).
+      // Se falhar, o @ continua salvo e o lead segue pendente como antes.
+      const a = await reanalyzeLead(leadId, { force: false, gerarRascunho: false });
+      if (!a.ok) setErro(`@ salvo. A análise não atualizou agora: ${a.error ?? "falha"}.`);
       onSalvo?.();
       router.refresh();
     });
