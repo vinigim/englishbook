@@ -255,10 +255,15 @@ export function montarFila(
     .sort((a, b) => b.prox.diasDoPrimeiro - a.prox.diasDoPrimeiro)
     .map(({ l, prox }) => ({ ...pega(l), etapa: prox.etapa }));
 
-  // 4. Primeiros contatos: os de maior prioridade, até a meta do dia.
+  // 4. Primeiros contatos: os de maior prioridade, até a meta do dia. Quem já
+  // alugou fica de fora mesmo sem mensagem registrada (a conversa pode ter
+  // sido por ligação ou num WhatsApp não sincronizado): regra do dono, cliente
+  // que já locou não recebe mensagem de apresentação. Ex-cliente volta pela
+  // seção "Reativar ex-cliente", com o texto de quem já conhece a Lux.
   const nunca = vivos
     .filter((l) => !usados.has(l.lead.id))
     .filter((l) => estadoContato(l.lead).estado === "nunca_abordado")
+    .filter((l) => !l.rentals?.ultima)
     .sort(porPrioridade);
   const primeiroWhatsapp = nunca
     .filter((l) => temWhatsApp(l.lead) === true)
