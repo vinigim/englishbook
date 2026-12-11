@@ -195,6 +195,72 @@ export async function updateLeadStatus(
 }
 
 /**
+ * Motivo do descarte (0035). Vazio apaga. Não muda a situação: o dono marca
+ * "Descartado" e diz o porquê, e o motivo fica para revisar depois.
+ */
+const motivoSchema = z.string().trim().max(300, "Motivo muito longo (máx. 300 caracteres).");
+
+export async function salvarMotivoDescarte(
+  id: string,
+  motivo: string,
+): Promise<ActionResult> {
+  const supabase = await requireSupabase();
+  if (!supabase) return { ok: false, error: "Sessão expirada. Entre novamente." };
+  if (!idSchema.safeParse(id).success) return { ok: false, error: "ID inválido." };
+
+  const parsed = motivoSchema.safeParse(motivo);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Motivo inválido." };
+  }
+
+  const { error } = await supabase
+    .from("wa_leads")
+    .update({ motivo_descarte: parsed.data || null })
+    .eq("id", id);
+  if (error) {
+    return {
+      ok: false,
+      error: /motivo_descarte/.test(error.message)
+        ? "Falta rodar a migração 0035 no Supabase."
+        : error.message,
+    };
+  }
+
+  revalidateLead(id);
+  return { ok: true };
+}
+
+/**
+ * "Número errado" (0035): o telefone é de outra pessoa. Marcado, o lead conta
+ * como sem WhatsApp (`temWhatsApp`), e a fila passa a sugerir o Instagram.
+ * `false` desfaz, para quando a marcação foi engano.
+ */
+export async function marcarNumeroErrado(
+  id: string,
+  errado: boolean,
+): Promise<ActionResult> {
+  const supabase = await requireSupabase();
+  if (!supabase) return { ok: false, error: "Sessão expirada. Entre novamente." };
+  if (!idSchema.safeParse(id).success) return { ok: false, error: "ID inválido." };
+
+  const { error } = await supabase
+    .from("wa_leads")
+    .update({ numero_errado_em: errado ? new Date().toISOString() : null })
+    .eq("id", id);
+  if (error) {
+    return {
+      ok: false,
+      error: /numero_errado_em/.test(error.message)
+        ? "Falta rodar a migração 0035 no Supabase."
+        : error.message,
+    };
+  }
+
+  revalidateLead(id);
+  return { ok: true };
+}
+
+/**
  * Marca a temperatura à mão, ou devolve o lead para a leitura da IA.
  *
  * `null` limpa a marcação — a tela volta a exibir o que o modelo concluiu.
