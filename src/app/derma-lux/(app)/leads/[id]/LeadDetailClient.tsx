@@ -534,11 +534,16 @@ export function LeadDetailClient({
           texto: r.error ?? "Não consegui salvar as instruções.",
         };
       }
+      // As instruções mudam o que a IA lê: a análise roda já, sem forçar
+      // rascunho (triagem; mensagem só para quente/morno, como no lote).
+      const a = await reanalyzeLead(lead.id, { force: false, gerarRascunho: false });
       router.refresh();
       return {
         onde: "analise",
         tipo: "info",
-        texto: "Instruções salvas. A IA lê na próxima análise deste lead.",
+        texto: a.ok
+          ? "Instruções salvas e análise atualizada."
+          : "Instruções salvas. A análise não atualizou agora; ela roda na próxima análise deste lead.",
       };
     });
   }
