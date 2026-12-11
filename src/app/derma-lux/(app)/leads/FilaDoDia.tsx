@@ -6,8 +6,10 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
 import {
+  directsHoje,
   fimDeSemanaSP,
   itemFeito,
+  META_PRIMEIRO_INSTAGRAM,
   SECAO_DICA,
   SECAO_LABEL,
   SECOES,
@@ -87,6 +89,7 @@ export function FilaDoDia({
     );
   }
 
+  const directs = directsHoje(rows.map((r) => r.lead));
   const total = secoes.reduce((n, s) => n + s.itens.length, 0);
   const feitos = secoes.reduce((n, s) => n + s.feitos, 0);
   // A primeira seção com pendência abre sozinha: é por onde começar.
@@ -124,6 +127,16 @@ export function FilaDoDia({
           ))}
         </div>
       )}
+
+      <p
+        className={cn(
+          "text-sm mt-3",
+          directs >= META_PRIMEIRO_INSTAGRAM ? "text-accent font-medium" : "text-muted",
+        )}
+      >
+        Instagram hoje: {directs} de {META_PRIMEIRO_INSTAGRAM} directs
+        {directs >= META_PRIMEIRO_INSTAGRAM ? ", limite do dia atingido" : ""}.
+      </p>
 
       {fila.locacoes_7d > 0 ? (
         <p className="text-sm text-muted mt-3">

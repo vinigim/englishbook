@@ -324,6 +324,20 @@ export function itemFeito(
   return false;
 }
 
+/**
+ * Directs de Instagram marcados como enviados hoje ("Já enviei pelo
+ * Instagram"), em qualquer lead, dentro ou fora da fila. É o que dá para
+ * contar contra o limite diário da conta: os follows não passam pelo painel.
+ */
+export function directsHoje(
+  leads: Pick<Lead, "instagram_sent_at">[],
+  agora: Date = new Date(),
+): number {
+  const hoje = hojeSP(agora);
+  return leads.filter((l) => l.instagram_sent_at && hojeSP(new Date(l.instagram_sent_at)) === hoje)
+    .length;
+}
+
 /** Texto curto do resumo, para o aviso das 6h. */
 export function resumoTexto(fila: FilaDoDia): string {
   const n = (s: Secao) => fila.secoes[s].length;
