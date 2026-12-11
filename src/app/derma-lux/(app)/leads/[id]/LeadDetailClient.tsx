@@ -73,6 +73,8 @@ import { BuscarInstagram } from "./BuscarInstagram";
 import { InstagramNaoEncontrado } from "./InstagramNaoEncontrado";
 import { TrocarTelefone } from "./TrocarTelefone";
 import { JuntarLead } from "./JuntarLead";
+import { NumeroErrado } from "./NumeroErrado";
+import { MotivoDescarte } from "./MotivoDescarte";
 import { linkDoPerfil, origemDoPerfil } from "@/lib/leads/troca-telefone";
 import { urlDoRadar } from "../filtros-radar";
 
@@ -587,6 +589,7 @@ export function LeadDetailClient({
               anteriores={lead.telefones_anteriores ?? []}
             />
             <JuntarLead leadId={lead.id} nomeAtual={leadDisplayName(lead)} />
+            <NumeroErrado leadId={lead.id} marcadoEm={lead.numero_errado_em ?? null} />
             {lead.clinic_name ? <p>{lead.clinic_name}</p> : null}
             {/* De onde veio a prospecção (0031): o link leva ao perfil, que é
                 onde se confere o endereço e o telefone antes de abordar. */}
@@ -880,6 +883,10 @@ export function LeadDetailClient({
                 >
                   Voltar a seguir a agenda
                 </button>
+              ) : null}
+
+              {situacao === "descartado" ? (
+                <MotivoDescarte leadId={lead.id} atual={lead.motivo_descarte ?? null} />
               ) : null}
             </div>
 

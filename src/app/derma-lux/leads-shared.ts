@@ -383,14 +383,18 @@ export function ehFixoBR(phoneE164: string | null): boolean {
  * Conversa sincronizada é prova: se ele mandou ou recebeu pelo WhatsApp, a
  * conta existe, e não há o que perguntar. Fora isso vale a última verificação
  * (0020). Celular sem verificação fica `null` — na prática quase todo celular
- * tem, e a tela só insiste na pergunta para fixo.
+ * tem, e a tela só insiste na pergunta para fixo. Número marcado como errado
+ * vale `false` antes de tudo.
  */
 export function temWhatsApp(
   lead: Pick<
     Lead,
-    "wa_jid" | "last_inbound_at" | "last_outbound_at" | "whatsapp_existe"
+    "wa_jid" | "last_inbound_at" | "last_outbound_at" | "whatsapp_existe" | "numero_errado_em"
   >,
 ): boolean | null {
+  // Número de outra pessoa (0035): a conta existe, mas não é o lead. Para o
+  // app é como não ter WhatsApp, até o dono trocar o telefone.
+  if (lead.numero_errado_em) return false;
   if (lead.wa_jid || lead.last_inbound_at || lead.last_outbound_at) return true;
   return lead.whatsapp_existe ?? null;
 }

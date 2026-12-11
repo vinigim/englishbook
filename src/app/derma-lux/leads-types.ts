@@ -66,6 +66,13 @@ export type Lead = {
   whatsapp_existe?: boolean | null;
   whatsapp_verificado_em?: string | null;
   /**
+   * Quando o dono marcou que o telefone é de outra pessoa (0035). Marcado, o
+   * lead conta como sem WhatsApp. Opcional para não quebrar antes da migração.
+   */
+  numero_errado_em?: string | null;
+  /** Por que o dono descartou o lead (0035). */
+  motivo_descarte?: string | null;
+  /**
    * Chaves de telefone que o lead já usou (0031). "Trocar telefone" e a
    * coluna "Telefone anterior" da planilha põem o número velho aqui.
    * Opcionais para não quebrar antes da migração rodar.
