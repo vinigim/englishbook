@@ -13,7 +13,8 @@ import { relativeDays } from "../../../leads-shared";
 import { fmtDayHeading, toWhatsAppNumber } from "../../../shared";
 
 /**
- * "Já ofereci" fica no navegador, por janela e lead. É um lembrete do dono
+ * "Já ofereci" fica no navegador, por janela e lead, e é marcado sozinho ao
+ * copiar ou abrir a mensagem. É um lembrete do dono
  * para não mandar a mesma janela duas vezes, não um fato: o que de fato saiu
  * pelo WhatsApp continua chegando pela sincronização, como em todo o Radar.
  */
@@ -76,6 +77,34 @@ export function JanelasClient({
     });
   }
 
+  /** Marca "já ofereci" sem desmarcar: copiar ou abrir a mensagem é oferecer. */
+  function marcar(chave: string) {
+    setOferecidos((atual) => {
+      if (atual.has(chave)) return atual;
+      const novo = new Set(atual);
+      novo.add(chave);
+      gravarOferecidos(novo);
+      return novo;
+    });
+  }
+
+  /**
+   * Em quais janelas cada lead já recebeu oferta: o "já ofereci" deste
+   * navegador e as ofertas com link gravadas no banco (0023). Quem recebeu uma
+   * data sai das outras, para não chegar a mesma pessoa com duas datas.
+   */
+  const ofertadoEm = new Map<string, Set<string>>();
+  const anotar = (leadId: string, chave: string) => {
+    if (!ofertadoEm.has(leadId)) ofertadoEm.set(leadId, new Set());
+    ofertadoEm.get(leadId)!.add(chave);
+  };
+  for (const j of janelas) {
+    for (const c of [...j.candidatos, ...j.porDdd]) {
+      if (oferecidos.has(`${j.chave}|${c.leadId}`)) anotar(c.leadId, j.chave);
+      if (c.codigo && ofertas[c.codigo]) anotar(c.leadId, j.chave);
+    }
+  }
+
   return (
     <div className="space-y-6">
       {janelas.length === 0 ? (
@@ -90,6 +119,8 @@ export function JanelasClient({
             janela={j}
             oferecidos={oferecidos}
             alternar={alternar}
+            marcar={marcar}
+            ofertadoEm={ofertadoEm}
             ofertas={ofertas}
           />
         ))
@@ -126,14 +157,28 @@ function JanelaCard({
   janela,
   oferecidos,
   alternar,
+  marcar,
+  ofertadoEm,
   ofertas,
 }: {
   janela: Janela;
   oferecidos: Set<string>;
   alternar: (chave: string) => void;
+  marcar: (chave: string) => void;
+  ofertadoEm: Map<string, Set<string>>;
   ofertas: Record<string, EstadoOferta>;
 }) {
   const [verDdd, setVerDdd] = useState(false);
+  const [verOutraData, setVerOutraData] = useState(false);
+  // Recebeu oferta de outra janela e não desta: fica escondido aqui.
+  const outraData = (c: Candidato) => {
+    const em = ofertadoEm.get(c.leadId);
+    return Boolean(em && !em.has(janela.chave));
+  };
+  const candidatos = janela.candidatos.filter((c) => verOutraData || !outraData(c));
+  const porDdd = janela.porDdd.filter((c) => verOutraData || !outraData(c));
+  const escondidos =
+    janela.candidatos.filter(outraData).length + janela.porDdd.filter(outraData).length;
   const cidades = Array.from(
     new Map(
       janela.ancoras.map((a) => [`${a.cidade?.nome}/${a.cidade?.uf}`, a]),
@@ -159,17 +204,38 @@ function JanelaCard({
         {cidades.some((a) => a.origem === "lead") ? " · cidade tirada da ficha do lead" : ""}
       </p>
 
-      {janela.candidatos.length === 0 ? (
-        <p className="text-sm text-muted">Nenhum lead com cidade a até 100 km.</p>
+      {escondidos > 0 ? (
+        <p className="text-xs text-muted mb-2">
+          {escondidos === 1
+            ? "1 lead escondido porque já recebeu outra data."
+            : `${escondidos} leads escondidos porque já receberam outra data.`}{" "}
+          <button
+            type="button"
+            onClick={() => setVerOutraData((v) => !v)}
+            className="underline hover:text-ink"
+          >
+            {verOutraData ? "Esconder" : "Mostrar"}
+          </button>
+        </p>
+      ) : null}
+
+      {candidatos.length === 0 ? (
+        <p className="text-sm text-muted">
+          {janela.candidatos.length === 0
+            ? "Nenhum lead com cidade a até 100 km."
+            : "Todos os leads do raio já receberam outra data."}
+        </p>
       ) : (
         <ul className="divide-y divide-line">
-          {janela.candidatos.map((c) => (
+          {candidatos.map((c) => (
             <CandidatoLinha
               key={c.leadId}
               janela={janela}
               c={c}
               oferecido={oferecidos.has(`${janela.chave}|${c.leadId}`)}
+              outraData={outraData(c)}
               alternar={alternar}
+              marcar={marcar}
               oferta={c.codigo ? ofertas[c.codigo] : undefined}
             />
           ))}
@@ -192,13 +258,15 @@ function JanelaCard({
           </button>
           {verDdd ? (
             <ul className="divide-y divide-line mt-2">
-              {janela.porDdd.map((c) => (
+              {porDdd.map((c) => (
                 <CandidatoLinha
                   key={c.leadId}
                   janela={janela}
                   c={c}
                   oferecido={oferecidos.has(`${janela.chave}|${c.leadId}`)}
+                  outraData={outraData(c)}
                   alternar={alternar}
+                  marcar={marcar}
                   oferta={c.codigo ? ofertas[c.codigo] : undefined}
                 />
               ))}
@@ -214,13 +282,18 @@ function CandidatoLinha({
   janela,
   c,
   oferecido,
+  outraData,
   alternar,
+  marcar,
   oferta,
 }: {
   janela: Janela;
   c: Candidato;
   oferecido: boolean;
+  /** Já recebeu oferta de outra janela (só aparece com "Mostrar"). */
+  outraData: boolean;
   alternar: (chave: string) => void;
+  marcar: (chave: string) => void;
   oferta: EstadoOferta | undefined;
 }) {
   const [aberto, setAberto] = useState(false);
@@ -243,6 +316,7 @@ function CandidatoLinha({
    */
   function copiarParaInstagram() {
     copiar(c.mensagemInstagram, "instagram");
+    marcar(`${janela.chave}|${c.leadId}`);
     if (!c.codigo || !c.ancora.cidade) return;
     setErroOferta(null);
     void registrarOfertaJanela({
@@ -260,7 +334,7 @@ function CandidatoLinha({
   }
 
   return (
-    <li className={cn("py-3", oferecido && "opacity-60")}>
+    <li className={cn("py-3", (oferecido || outraData) && "opacity-60")}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <Link
           href={`/derma-lux/leads/${c.leadId}`}
@@ -272,6 +346,7 @@ function CandidatoLinha({
           {c.cidade ? `${c.cidade.nome}/${c.cidade.uf}` : `DDD ${c.ancora.cidade?.ddd}`}
           {c.km !== null ? ` · ${c.km === 0 ? "mesma cidade" : `${c.km} km`}` : ""}
         </span>
+        {outraData ? <Badge variant="warning">já recebeu outra data</Badge> : null}
         {c.jaAlugou ? <Badge variant="success">já alugou</Badge> : null}
         {c.temperatura?.startsWith("quente") ? <Badge variant="danger">quente</Badge> : null}
         {c.temperatura === "morno" ? <Badge variant="warning">morno</Badge> : null}
@@ -291,6 +366,7 @@ function CandidatoLinha({
             href={`https://wa.me/${numero}?text=${encodeURIComponent(c.mensagem)}`}
             target="_blank"
             rel="noopener noreferrer"
+            onClick={() => marcar(`${janela.chave}|${c.leadId}`)}
             className="font-medium text-ink underline hover:text-accent"
           >
             Abrir no WhatsApp
@@ -317,7 +393,10 @@ function CandidatoLinha({
         ) : null}
         <button
           type="button"
-          onClick={() => copiar(c.mensagem, "whatsapp")}
+          onClick={() => {
+            copiar(c.mensagem, "whatsapp");
+            marcar(`${janela.chave}|${c.leadId}`);
+          }}
           className="text-ink underline hover:text-accent"
         >
           {copiado === "whatsapp" ? "Copiado ✓" : "Copiar mensagem"}
