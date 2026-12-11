@@ -69,6 +69,7 @@ import {
   type WaMessage,
 } from "../../../leads-types";
 import { pareceRespostaAutomatica } from "@/lib/leads/resposta-automatica";
+import { chamadoHoje, mensagemJaEnviada } from "@/lib/leads/contato-hoje";
 import { BuscarInstagram } from "./BuscarInstagram";
 import { InstagramNaoEncontrado } from "./InstagramNaoEncontrado";
 import { TrocarTelefone } from "./TrocarTelefone";
@@ -177,6 +178,9 @@ export function LeadDetailClient({
   const [rascunho, setRascunho] = useState(() =>
     ajustarSaudacao(analysis?.draft_message ?? ""),
   );
+  // Avisos contra mandar duas vezes. Só avisam: o envio continua com o dono.
+  const jaChamadoHoje = chamadoHoje(lead);
+  const repetida = mensagemJaEnviada(rascunho, messages);
 
   /**
    * Marca a temperatura à mão, ou devolve o lead para a leitura da IA.
@@ -688,6 +692,16 @@ export function LeadDetailClient({
             {lead.needs_analysis ? (
               <Badge variant="warning">análise desatualizada</Badge>
             ) : null}
+            {jaChamadoHoje ? (
+              <Badge variant="warning">
+                já chamado hoje
+                {jaChamadoHoje === "instagram"
+                  ? " (Instagram)"
+                  : jaChamadoHoje === "whatsapp"
+                    ? " (WhatsApp)"
+                    : ""}
+              </Badge>
+            ) : null}
             {/* Em destaque porque a linha da marca fica no meio dos resultados
                 da busca, e passava batido. Some quando um @ é salvo. */}
             {!instagram && lead.instagram_nao_encontrado_em ? (
@@ -1091,6 +1105,20 @@ export function LeadDetailClient({
               placeholder="A mensagem sugerida aparece aqui. Você pode editar antes de enviar."
               className="w-full px-3 py-2 text-base sm:text-sm bg-paper border border-line focus:border-ink focus:outline-none resize-y"
             />
+
+            {repetida ? (
+              <p className="text-xs text-accent mt-1">
+                Esta mensagem é igual a uma já enviada a este lead em{" "}
+                {new Date(repetida.sent_at).toLocaleDateString("pt-BR", {
+                  timeZone: "America/Sao_Paulo",
+                })}
+                . Vale mudar antes de mandar.
+              </p>
+            ) : jaChamadoHoje ? (
+              <p className="text-xs text-accent mt-1">
+                Este lead já recebeu mensagem hoje. Confira a conversa antes de mandar outra.
+              </p>
+            ) : null}
 
             <div className="flex flex-wrap items-center gap-2 mt-3">
               <Button size="sm" onClick={copiar} disabled={!rascunho.trim()}>
