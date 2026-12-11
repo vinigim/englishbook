@@ -590,7 +590,7 @@ progresso ("12 de 70 feitos"). Regras puras em `src/app/derma-lux/fila-do-dia.ts
 |---|---|
 | Responder | "Devo responder", o mais recente primeiro |
 | Quentes | Quente ou quente confirmado, fora de "Responder" |
-| Retomar contato | A última palavra foi nossa há 4+ dias. Etapa pela cadência da IA: 2ª mensagem (4 dias), 3ª (10), despedida (20) |
+| Retomar contato | A última palavra foi nossa e venceu a próxima mensagem. Etapa pelos toques sem resposta (dias com mensagem nossa depois da última resposta dele, em `wa_messages` + "Já enviei pelo Instagram"): 1 toque → 2ª mensagem, 2 → 3ª, 3 → despedida; com 4 ele sai da seção. Vence 4, 10 e 20 dias depois do 1º toque, e nunca menos de 4 dias depois do último |
 | Primeiro contato pelo WhatsApp | Nunca abordado com WhatsApp confirmado, os 15 de maior prioridade |
 | Primeiro contato pelo Instagram | Nunca abordado sem WhatsApp, com @ e sem direct enviado, até 10 |
 | Reativar ex-cliente | A regra de `paraReativar()` |
