@@ -71,6 +71,7 @@ import {
 import { pareceRespostaAutomatica } from "@/lib/leads/resposta-automatica";
 import { chamadoHoje, mensagemJaEnviada } from "@/lib/leads/contato-hoje";
 import { BuscarInstagram } from "./BuscarInstagram";
+import { CidadeEspecialidade } from "./CidadeEspecialidade";
 import { InstagramNaoEncontrado } from "./InstagramNaoEncontrado";
 import { TrocarTelefone } from "./TrocarTelefone";
 import { JuntarLead } from "./JuntarLead";
@@ -664,10 +665,12 @@ export function LeadDetailClient({
                 onSalvo={() => setTrocarInstagram(false)}
               />
             ) : null}
-            <p className="text-muted">
-              {[lead.specialty, lead.city].filter(Boolean).join(" · ") ||
-                "Especialidade e cidade não informadas"}
-            </p>
+            <CidadeEspecialidade
+              leadId={lead.id}
+              especialidade={lead.specialty}
+              cidade={lead.city}
+              uf={lead.uf}
+            />
             <p className="text-muted text-xs">
               Origem: {lead.source} · última mensagem{" "}
               {relativeDays(lead.last_message_at)}
