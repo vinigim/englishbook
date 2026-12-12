@@ -34,7 +34,7 @@ async function baseDoLink(): Promise<string | null> {
   return `${proto}://${host}/j/`;
 }
 
-/** Cliques e respostas das ofertas na tela. Sem a 0023, nenhuma. */
+/** Ofertas já registradas (o "já ofereci" de qualquer navegador), com cliques e respostas. Sem a 0023, nenhuma. */
 async function estadosDasOfertas(codigos: string[]): Promise<Record<string, EstadoOferta>> {
   if (codigos.length === 0) return {};
   const supabase = await createClient();
@@ -69,8 +69,8 @@ export default async function JanelasPage() {
   const ofertas = await estadosDasOfertas(
     resultado.janelas
       .flatMap((j) => [...j.candidatos, ...j.porDdd])
-      .map((c) => c.codigo)
-      .filter((c): c is string => c !== null),
+      .map((c) => c.codigoOferta)
+      .filter(Boolean),
   );
 
   return (

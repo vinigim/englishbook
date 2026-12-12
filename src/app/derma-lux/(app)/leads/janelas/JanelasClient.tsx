@@ -8,15 +8,17 @@ import { copiarNaHora } from "@/lib/copiar";
 import { instagramDirectUrl } from "@/lib/leads/instagram";
 import { cn } from "@/lib/utils";
 import type { Candidato, Janela, ResultadoJanelas } from "../../../janelas";
-import { registrarOfertaJanela } from "../../../janelas-actions";
+import { registrarOfertaJanela, removerOfertaJanela } from "../../../janelas-actions";
 import { relativeDays } from "../../../leads-shared";
 import { fmtDayHeading, toWhatsAppNumber } from "../../../shared";
 
 /**
- * "Já ofereci" fica no navegador, por janela e lead, e é marcado sozinho ao
- * copiar ou abrir a mensagem. É um lembrete do dono
- * para não mandar a mesma janela duas vezes, não um fato: o que de fato saiu
- * pelo WhatsApp continua chegando pela sincronização, como em todo o Radar.
+ * "Já ofereci", por janela e lead, é marcado sozinho ao copiar ou abrir a
+ * mensagem. Vale o que está no banco (`janela_ofertas`), para o celular e o
+ * computador verem a mesma coisa; o navegador guarda uma cópia para a marca
+ * aparecer na hora, antes de o banco responder. É um lembrete do dono para
+ * não mandar a mesma janela duas vezes: o que de fato saiu pelo WhatsApp
+ * continua chegando pela sincronização, como em todo o Radar.
  */
 const CHAVE_OFERECIDOS = "radar:janelas-oferecidas";
 
@@ -38,7 +40,7 @@ function gravarOferecidos(s: Set<string>) {
   }
 }
 
-/** O que o banco sabe de uma oferta mandada com link (0023). */
+/** O que o banco sabe de uma oferta registrada (0023). */
 export type EstadoOferta = {
   cliques: number;
   primeiro_clique_em: string | null;
@@ -62,35 +64,97 @@ export function JanelasClient({
 }) {
   const { janelas, semCidade, leadsSemCidade } = resultado;
   const [oferecidos, setOferecidos] = useState<Set<string>>(new Set());
+  // Desmarcados nesta tela: escondem a oferta do banco até a próxima carga.
+  const [removidos, setRemovidos] = useState<Set<string>>(new Set());
+  const [erroGravar, setErroGravar] = useState<string | null>(null);
 
   useEffect(() => {
     setOferecidos(lerOferecidos());
   }, []);
 
-  function alternar(chave: string) {
+  /** Janela e lead de cada chave "janela|lead", para gravar no banco. */
+  const porChave = new Map<string, { janela: Janela; c: Candidato }>();
+  for (const j of janelas) {
+    for (const c of [...j.candidatos, ...j.porDdd]) porChave.set(`${j.chave}|${c.leadId}`, { janela: j, c });
+  }
+
+  function noBanco(chave: string): boolean {
+    const item = porChave.get(chave);
+    return Boolean(item && ofertas[item.c.codigoOferta] && !removidos.has(chave));
+  }
+
+  function estaOferecido(chave: string): boolean {
+    return oferecidos.has(chave) || noBanco(chave);
+  }
+
+  function lembrar(chave: string, oferecido: boolean) {
     setOferecidos((atual) => {
+      if (atual.has(chave) === oferecido) return atual;
       const novo = new Set(atual);
-      if (novo.has(chave)) novo.delete(chave);
-      else novo.add(chave);
+      if (oferecido) novo.add(chave);
+      else novo.delete(chave);
       gravarOferecidos(novo);
       return novo;
     });
+    setRemovidos((atual) => {
+      if (atual.has(chave) === !oferecido) return atual;
+      const novo = new Set(atual);
+      if (oferecido) novo.delete(chave);
+      else novo.add(chave);
+      return novo;
+    });
+  }
+
+  function aoFalhar(r: { ok: boolean; error?: string }) {
+    if (r.ok) return;
+    setErroGravar(
+      `${r.error ?? "Não consegui gravar no banco."} A marca vale só neste navegador por enquanto.`,
+    );
   }
 
   /** Marca "já ofereci" sem desmarcar: copiar ou abrir a mensagem é oferecer. */
   function marcar(chave: string) {
-    setOferecidos((atual) => {
-      if (atual.has(chave)) return atual;
-      const novo = new Set(atual);
-      novo.add(chave);
-      gravarOferecidos(novo);
-      return novo;
-    });
+    const jaNoBanco = noBanco(chave);
+    lembrar(chave, true);
+    const item = porChave.get(chave);
+    if (jaNoBanco || !item) return;
+    const { janela, c } = item;
+    const cidade = c.ancora.cidade ?? janela.ancoras.find((a) => a.cidade)?.cidade;
+    if (!cidade) return;
+    setErroGravar(null);
+    void registrarOfertaJanela({
+      leadId: c.leadId,
+      equipId: janela.equipId,
+      data: janela.date,
+      periodo: janela.periodo,
+      equipNome: janela.equipNome,
+      cidade: `${cidade.nome}/${cidade.uf}`,
+    })
+      .then(aoFalhar)
+      .catch(() => aoFalhar({ ok: false }));
+  }
+
+  function alternar(chave: string) {
+    if (!estaOferecido(chave)) {
+      marcar(chave);
+      return;
+    }
+    lembrar(chave, false);
+    const item = porChave.get(chave);
+    if (!item) return;
+    setErroGravar(null);
+    void removerOfertaJanela({
+      leadId: item.c.leadId,
+      equipId: item.janela.equipId,
+      data: item.janela.date,
+    })
+      .then(aoFalhar)
+      .catch(() => aoFalhar({ ok: false }));
   }
 
   /**
-   * Em quais janelas cada lead já recebeu oferta: o "já ofereci" deste
-   * navegador e as ofertas com link gravadas no banco (0023). Quem recebeu uma
+   * Em quais janelas cada lead já recebeu oferta: as gravadas no banco (0023,
+   * de qualquer navegador) e as marcadas agora nesta tela. Quem recebeu uma
    * data sai das outras, para não chegar a mesma pessoa com duas datas.
    */
   const ofertadoEm = new Map<string, Set<string>>();
@@ -100,13 +164,17 @@ export function JanelasClient({
   };
   for (const j of janelas) {
     for (const c of [...j.candidatos, ...j.porDdd]) {
-      if (oferecidos.has(`${j.chave}|${c.leadId}`)) anotar(c.leadId, j.chave);
-      if (c.codigo && ofertas[c.codigo]) anotar(c.leadId, j.chave);
+      if (estaOferecido(`${j.chave}|${c.leadId}`)) anotar(c.leadId, j.chave);
     }
   }
 
   return (
     <div className="space-y-6">
+      {erroGravar ? (
+        <Alert variant="warning" title="Já ofereci não foi gravado">
+          {erroGravar}
+        </Alert>
+      ) : null}
       {janelas.length === 0 ? (
         <Alert variant="info" title="Nenhuma janela agora">
           Janela é um dia livre colado a uma locação marcada. Sem locação futura com cidade
@@ -117,7 +185,7 @@ export function JanelasClient({
           <JanelaCard
             key={j.chave}
             janela={j}
-            oferecidos={oferecidos}
+            estaOferecido={estaOferecido}
             alternar={alternar}
             marcar={marcar}
             ofertadoEm={ofertadoEm}
@@ -155,14 +223,14 @@ export function JanelasClient({
 
 function JanelaCard({
   janela,
-  oferecidos,
+  estaOferecido,
   alternar,
   marcar,
   ofertadoEm,
   ofertas,
 }: {
   janela: Janela;
-  oferecidos: Set<string>;
+  estaOferecido: (chave: string) => boolean;
   alternar: (chave: string) => void;
   marcar: (chave: string) => void;
   ofertadoEm: Map<string, Set<string>>;
@@ -232,11 +300,11 @@ function JanelaCard({
               key={c.leadId}
               janela={janela}
               c={c}
-              oferecido={oferecidos.has(`${janela.chave}|${c.leadId}`)}
+              oferecido={estaOferecido(`${janela.chave}|${c.leadId}`)}
               outraData={outraData(c)}
               alternar={alternar}
               marcar={marcar}
-              oferta={c.codigo ? ofertas[c.codigo] : undefined}
+              oferta={ofertas[c.codigoOferta]}
             />
           ))}
         </ul>
@@ -263,11 +331,11 @@ function JanelaCard({
                   key={c.leadId}
                   janela={janela}
                   c={c}
-                  oferecido={oferecidos.has(`${janela.chave}|${c.leadId}`)}
+                  oferecido={estaOferecido(`${janela.chave}|${c.leadId}`)}
                   outraData={outraData(c)}
                   alternar={alternar}
                   marcar={marcar}
-                  oferta={c.codigo ? ofertas[c.codigo] : undefined}
+                  oferta={ofertas[c.codigoOferta]}
                 />
               ))}
             </ul>
@@ -298,7 +366,6 @@ function CandidatoLinha({
 }) {
   const [aberto, setAberto] = useState(false);
   const [copiado, setCopiado] = useState<"whatsapp" | "instagram" | null>(null);
-  const [erroOferta, setErroOferta] = useState<string | null>(null);
   const numero = c.whatsapp === false ? null : toWhatsAppNumber(c.telefone);
 
   function copiar(texto: string, qual: "whatsapp" | "instagram") {
@@ -311,26 +378,11 @@ function CandidatoLinha({
 
   /**
    * A versão do direct leva o link. A cópia sai na hora, com o código já
-   * pronto; a gravação da oferta vai em paralelo e não segura o toque. Se
-   * falhar, o link ainda abre o WhatsApp, só com texto genérico.
+   * pronto; a oferta é gravada no banco pelo `marcar`, em paralelo.
    */
   function copiarParaInstagram() {
     copiar(c.mensagemInstagram, "instagram");
     marcar(`${janela.chave}|${c.leadId}`);
-    if (!c.codigo || !c.ancora.cidade) return;
-    setErroOferta(null);
-    void registrarOfertaJanela({
-      leadId: c.leadId,
-      equipId: janela.equipId,
-      data: janela.date,
-      periodo: janela.periodo,
-      equipNome: janela.equipNome,
-      cidade: `${c.ancora.cidade.nome}/${c.ancora.cidade.uf}`,
-    })
-      .then((r) => {
-        if (!r.ok) setErroOferta(r.error ?? "A oferta não foi gravada.");
-      })
-      .catch(() => setErroOferta("A oferta não foi gravada."));
   }
 
   return (
@@ -419,7 +471,6 @@ function CandidatoLinha({
       </div>
 
       {oferta ? <SituacaoDaOferta oferta={oferta} /> : null}
-      {erroOferta ? <p className="mt-1 text-xs text-accent">{erroOferta}</p> : null}
 
       {aberto ? (
         <pre className="mt-2 whitespace-pre-wrap font-sans text-sm bg-line/40 p-3 text-ink">
@@ -461,5 +512,6 @@ function SituacaoDaOferta({ oferta }: { oferta: EstadoOferta }) {
       </p>
     );
   }
-  return <p className="mt-1 text-xs text-muted">🔗 Link copiado, ainda sem toque</p>;
+  // Sem toque e sem resposta: a marca "já ofereci" já diz o que há para dizer.
+  return null;
 }
