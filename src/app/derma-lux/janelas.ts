@@ -88,6 +88,12 @@ export type Candidato = {
   mensagemInstagram: string;
   /** Código da oferta no link (`/j/<codigo>`). Nulo sem link. */
   codigo: string | null;
+  /**
+   * Código da oferta em `janela_ofertas`, sempre presente (sai de lead +
+   * equipamento + dia). É por ele que o "já ofereci" fica no banco e vale em
+   * qualquer navegador, com ou sem link no direct.
+   */
+  codigoOferta: string;
 };
 
 export type Janela = {
@@ -284,6 +290,7 @@ export function calcularJanelas({
         mensagem: "",
         mensagemInstagram: "",
         codigo: null,
+        codigoOferta: "",
       };
       (cidade ? candidatos : porDdd).push(c);
     }
@@ -304,7 +311,8 @@ export function calcularJanelas({
     };
     for (const c of [...janela.candidatos, ...janela.porDdd]) {
       c.mensagem = mensagemDaJanela(janela, c);
-      c.codigo = linkBase ? codigoDaJanela(c.leadId, janela.equipId, janela.date) : null;
+      c.codigoOferta = codigoDaJanela(c.leadId, janela.equipId, janela.date);
+      c.codigo = linkBase ? c.codigoOferta : null;
       c.mensagemInstagram = c.codigo
         ? `${c.mensagem}\n\nPara garantir, é só tocar aqui que abre o nosso WhatsApp com tudo escrito: ${linkBase}${c.codigo}`
         : c.mensagem;
