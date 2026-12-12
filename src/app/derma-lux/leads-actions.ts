@@ -19,6 +19,7 @@ import {
   LEAD_STATUSES,
   type RecommendedAction,
 } from "@/lib/leads/taxonomy";
+import { resolverCidade } from "@/lib/geo/cidades";
 import { TIPOS_RESPOSTA } from "./leads-types";
 
 export type ActionResult = { ok: boolean; error?: string };
@@ -956,4 +957,59 @@ export async function montarFilaDoDiaAgora(): Promise<ActionResult> {
   }
   revalidatePath("/derma-lux/leads");
   return { ok: true };
+}
+
+// ============================================================================
+//  Cidade e especialidade na ficha
+// ============================================================================
+
+const cidadeEspecialidadeSchema = z.object({
+  specialty: z.string().trim().max(120, "Especialidade muito longa (máx. 120)."),
+  city: z.string().trim().max(120, "Cidade muito longa (máx. 120)."),
+  uf: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^([A-Z]{2})?$/, "UF com 2 letras, como SP."),
+});
+
+export type CidadeEspecialidadeResult = ActionResult & {
+  /** A cidade bate com um município conhecido (é o que as Janelas usam). */
+  cidadeReconhecida?: boolean;
+};
+
+/**
+ * Corrige especialidade, cidade e UF direto no cabeçalho da ficha. Antes o
+ * cabeçalho era só leitura, e escrever a cidade nas instruções da IA não
+ * preenchia o campo: a fila, as Janelas da rota e o filtro por cidade seguiam
+ * sem ela. Os campos entram no contexto da IA, então a análise fica marcada
+ * como desatualizada (a tela reanalisa em seguida).
+ */
+export async function salvarCidadeEspecialidade(
+  id: string,
+  input: unknown,
+): Promise<CidadeEspecialidadeResult> {
+  const supabase = await requireSupabase();
+  if (!supabase) return { ok: false, error: "Sessão expirada. Entre novamente." };
+  if (!idSchema.safeParse(id).success) return { ok: false, error: "ID inválido." };
+
+  const parsed = cidadeEspecialidadeSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
+  }
+  const { specialty, city, uf } = parsed.data;
+
+  const { error } = await supabase
+    .from("wa_leads")
+    .update({
+      specialty: specialty || null,
+      city: city || null,
+      uf: uf || null,
+      needs_analysis: true,
+    })
+    .eq("id", id);
+  if (error) return { ok: false, error: error.message };
+
+  revalidateLead(id);
+  return { ok: true, cidadeReconhecida: city ? resolverCidade(city, uf || null) !== null : undefined };
 }
