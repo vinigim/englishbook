@@ -25,6 +25,8 @@ export const INDICACOES = [
   "flacidez_palpebral",
   "queratoses_actinicas",
   "lesao_focal",
+  "clareamento_vulvar",
+  "flacidez_vulvar",
   "outra",
 ] as const;
 export type Indicacao = (typeof INDICACOES)[number];
@@ -43,6 +45,8 @@ export const INDICACAO_LABEL: Record<Indicacao, string> = {
   flacidez_palpebral: "Flacidez palpebral",
   queratoses_actinicas: "Queratoses actínicas (campo cancerizável)",
   lesao_focal: "Lesão isolada com peça focada (sem scanner)",
+  clareamento_vulvar: "Clareamento vulvar",
+  flacidez_vulvar: "Flacidez vulvar",
   outra: "Outra (descrever nas observações)",
 };
 
@@ -60,6 +64,11 @@ export const REGIOES = [
   "abdome",
   "coxas_gluteos",
   "dorso",
+  // Área íntima. Adicionadas no fim para não mudar a ordem das antigas; os
+  // valores são gravados nas consultas: não renomeie.
+  "vulva_grandes_labios",
+  "virilha",
+  "regiao_intima",
 ] as const;
 export type Regiao = (typeof REGIOES)[number];
 
@@ -77,6 +86,9 @@ export const REGIAO_LABEL: Record<Regiao, string> = {
   abdome: "Abdome",
   coxas_gluteos: "Coxas e glúteos",
   dorso: "Dorso (costas)",
+  vulva_grandes_labios: "Vulva / grandes lábios",
+  virilha: "Virilha",
+  regiao_intima: "Região íntima (genérica)",
 };
 
 export const FOTOTIPOS = ["I", "II", "III", "IV", "V", "VI"] as const;
@@ -165,6 +177,8 @@ export const ESCALAS: Record<Indicacao, Escala | null> = {
   poros_textura: null,
   flacidez_palpebral: null,
   queratoses_actinicas: null,
+  clareamento_vulvar: null,
+  flacidez_vulvar: null,
   lesao_focal: null,
   outra: null,
 };
