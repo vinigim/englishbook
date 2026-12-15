@@ -13,7 +13,7 @@
 --
 --  2. Lead chamado fora do WhatsApp ligado ao Radar (outro celular, ligação)
 --     continuava "nunca abordado" e voltava à fila no dia seguinte. Foi o caso
---     da Dra. Gheise em 14/12: nenhuma mensagem do número dela passou pelo
+--     de um lead em 14/12: nenhuma mensagem para o número dele passou pelo
 --     WhatsApp do Radar. `contato_fora_em` registra esse contato e conta como
 --     mensagem nossa para a fila e para a cadência.
 --
