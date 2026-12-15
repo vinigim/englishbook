@@ -20,9 +20,17 @@ const MOTIVOS = [
 export function MotivoDescarte({
   leadId,
   atual,
+  onEscolher,
+  onCancelar,
 }: {
   leadId: string;
   atual: string | null;
+  /**
+   * Antes de descartar: o motivo escolhido vai junto com a situação, em vez
+   * de ser gravado sozinho. Descartado só com motivo.
+   */
+  onEscolher?: (motivo: string) => void;
+  onCancelar?: () => void;
 }) {
   const router = useRouter();
   const [motivo, setMotivo] = useState(atual ?? "");
@@ -31,6 +39,15 @@ export function MotivoDescarte({
 
   function salvar(valor: string) {
     setRetorno(null);
+    if (onEscolher) {
+      if (!valor.trim()) {
+        setRetorno("Escolha ou escreva o motivo para descartar.");
+        return;
+      }
+      setMotivo(valor);
+      onEscolher(valor.trim());
+      return;
+    }
     start(async () => {
       const r = await salvarMotivoDescarte(leadId, valor);
       if (!r.ok) {
@@ -46,7 +63,9 @@ export function MotivoDescarte({
   return (
     <div className="mt-3">
       <p className="text-xs text-muted mb-1.5">
-        Motivo do descarte. Descarte só com certeza de que não há interesse.
+        {onEscolher
+          ? "Por que descartar? Descarte só com certeza de que não há interesse. \u201cNo momento não\u201d fica na base."
+          : "Motivo do descarte. Descarte só com certeza de que não há interesse."}
       </p>
       <div className="flex flex-wrap gap-1.5 mb-1.5">
         {MOTIVOS.map((m) => (
@@ -86,8 +105,17 @@ export function MotivoDescarte({
           disabled={salvando}
           className="px-2.5 py-1 text-xs border border-ink text-ink hover:bg-ink hover:text-paper disabled:opacity-50"
         >
-          Salvar
+          {onEscolher ? "Descartar" : "Salvar"}
         </button>
+        {onCancelar ? (
+          <button
+            type="button"
+            onClick={onCancelar}
+            className="px-2.5 py-1 text-xs text-muted underline"
+          >
+            cancelar
+          </button>
+        ) : null}
       </form>
       {retorno ? <p className="text-xs text-muted mt-1">{retorno}</p> : null}
     </div>

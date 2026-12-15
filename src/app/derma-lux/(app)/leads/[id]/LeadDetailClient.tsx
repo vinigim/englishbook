@@ -59,6 +59,7 @@ import {
   reanalyzeLead,
   updateLeadNotes,
   updateLeadStatus,
+  removerInstagram,
   updateLeadTemperature,
   verificarWhatsApp,
 } from "../../../leads-actions";
@@ -253,9 +254,17 @@ export function LeadDetailClient({
     );
   }
 
-  function marcarSituacao(valor: LeadStatus | null) {
+  // "Descartado" não grava no toque: abre a escolha do motivo primeiro.
+  const [descartando, setDescartando] = useState(false);
+
+  function marcarSituacao(valor: LeadStatus | null, motivo?: string) {
+    if (valor === "descartado" && motivo === undefined && !lead.motivo_descarte) {
+      setDescartando(true);
+      return;
+    }
+    setDescartando(false);
     executar("analise", async () => {
-      const r = await updateLeadStatus(lead.id, valor);
+      const r = await updateLeadStatus(lead.id, valor, motivo);
       if (!r.ok) {
         return {
           onde: "analise",
@@ -390,6 +399,27 @@ export function LeadDetailClient({
   // mais perto chega de "abrir já com a mensagem pronta".
   const instagram = instagramDoLead(lead);
   const [trocarInstagram, setTrocarInstagram] = useState(false);
+  const [removendoArroba, iniciarRemocao] = useTransition();
+
+  function removerArroba() {
+    if (!instagram) return;
+    if (
+      !window.confirm(
+        `Remover @${instagram} deste lead? O WhatsApp continua valendo, e a fila para de sugerir o direct.`,
+      )
+    ) {
+      return;
+    }
+    iniciarRemocao(async () => {
+      const r = await removerInstagram(lead.id);
+      if (!r.ok) {
+        window.alert(r.error ?? "Não consegui remover o @.");
+        return;
+      }
+      setTrocarInstagram(false);
+      router.refresh();
+    });
+  }
 
   const contato = estadoContato(lead);
   const tratamento = tratamentoDoMedico(lead.sheet_name, lead.display_name);
@@ -641,6 +671,16 @@ export function LeadDetailClient({
                   className="ml-2 text-xs text-muted underline"
                 >
                   {trocarInstagram ? "cancelar" : "perfil errado?"}
+                </button>
+                {/* Às vezes não há @ certo para pôr no lugar: tira o errado
+                    e deixa só o WhatsApp, o espelho de "Número errado". */}
+                <button
+                  type="button"
+                  disabled={removendoArroba}
+                  onClick={removerArroba}
+                  className="ml-2 text-xs text-muted underline disabled:opacity-50"
+                >
+                  {removendoArroba ? "removendo…" : "remover @"}
                 </button>
               </p>
             ) : (
@@ -907,7 +947,14 @@ export function LeadDetailClient({
                 </button>
               ) : null}
 
-              {situacao === "descartado" ? (
+              {descartando && situacao !== "descartado" ? (
+                <MotivoDescarte
+                  leadId={lead.id}
+                  atual={null}
+                  onEscolher={(m) => marcarSituacao("descartado", m)}
+                  onCancelar={() => setDescartando(false)}
+                />
+              ) : situacao === "descartado" ? (
                 <MotivoDescarte leadId={lead.id} atual={lead.motivo_descarte ?? null} />
               ) : null}
             </div>
