@@ -1354,6 +1354,18 @@ function MessageBubble({ msg }: { msg: WaMessage }) {
         */}
         {texto ? <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{texto}</p> : null}
 
+        {/* Texto do áudio (0037), o mesmo que a IA leu. */}
+        {msg.message_type === "audio" && typeof msg.transcricao === "string" ? (
+          <p
+            className={cn(
+              "whitespace-pre-wrap [overflow-wrap:anywhere] italic",
+              daEmpresa ? "text-paper/90" : "text-ink",
+            )}
+          >
+            {msg.transcricao.trim() ? `“${msg.transcricao.trim()}”` : "(áudio sem fala)"}
+          </p>
+        ) : null}
+
         <p
           className={cn(
             "text-[10px] mt-1",

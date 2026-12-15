@@ -115,6 +115,8 @@ export type WaMessage = {
   media_url: string | null;
   media_mime: string | null;
   sent_at: string;
+  /** Texto do áudio (0037). Vazio = transcrito, sem fala. */
+  transcricao?: string | null;
 };
 
 export type LeadAnalysis = {

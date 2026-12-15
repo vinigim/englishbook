@@ -82,8 +82,10 @@ const MEDIA_LABEL: Record<string, string> = {
 /**
  * Transcrição da conversa.
  *
- * Mídia vira rótulo: o binário nunca é baixado nem enviado. Essa é a primeira
- * linha de defesa de LGPD — a regra no prompt é a segunda.
+ * Mídia vira rótulo: o binário nunca vai para a IA. Essa é a primeira linha
+ * de defesa de LGPD, e a regra no prompt é a segunda. A exceção é o áudio já
+ * transcrito (0037): entra o texto, sob a mesma regra de privacidade do
+ * prompt.
  *
  * A janela corta as mensagens mais antigas, mas SEMPRE preserva o final da
  * conversa, que é onde está a decisão a tomar.
@@ -101,6 +103,10 @@ export function buildTranscript(messages: WaMessage[]): string {
     if (ehReacao(m)) {
       // Sem isto a reação virava "[anexo] 🙏" e a IA falava de um arquivo.
       texto = `[reagiu com ${texto.trim()} a uma mensagem anterior]`;
+    } else if (m.message_type === "audio" && typeof m.transcricao === "string") {
+      texto = m.transcricao.trim()
+        ? `[áudio, transcrito] ${m.transcricao.trim()}`
+        : "[áudio sem fala]";
     } else if (m.message_type !== "text") {
       const rotulo = MEDIA_LABEL[m.message_type] ?? "[anexo]";
       const legenda = m.caption ?? m.body ?? "";
@@ -295,7 +301,15 @@ export function contentHash(input: AnalysisInput): string {
     // preso à análise que falava de um arquivo inexistente.
     ...input.messages
       .slice(-MAX_MESSAGES)
-      .map((m) => (ehReacao(m) ? `${m.provider_message_id}:reacao` : m.provider_message_id)),
+      .map((m) =>
+        ehReacao(m)
+          ? `${m.provider_message_id}:reacao`
+          : // Áudio transcrito também ganha marca: o id não muda, mas o que a
+            // IA lê muda, e a análise feita com "[áudio]" fica velha.
+            m.message_type === "audio" && typeof m.transcricao === "string"
+            ? `${m.provider_message_id}:transcrito`
+            : m.provider_message_id,
+      ),
   ];
 
   return createHash("sha256").update(partes.join("|")).digest("hex");

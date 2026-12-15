@@ -173,12 +173,23 @@ export async function getLeadDetail(
   const lead = leadData as Lead;
 
   const [messagesRes, analysisRes, rentalsRes] = await Promise.all([
+    // Com a transcrição dos áudios (0037); sem a migração, lê como antes.
     supabase
       .from("wa_messages")
-      .select(MESSAGE_COLS)
+      .select(`${MESSAGE_COLS}, transcricao`)
       .eq("lead_id", id)
       .order("sent_at", { ascending: false })
-      .limit(messageLimit),
+      .limit(messageLimit)
+      .then((r) =>
+        r.error && /transcricao/.test(r.error.message)
+          ? supabase
+              .from("wa_messages")
+              .select(MESSAGE_COLS)
+              .eq("lead_id", id)
+              .order("sent_at", { ascending: false })
+              .limit(messageLimit)
+          : r,
+      ),
     supabase
       .from("wa_lead_analyses")
       .select(ANALYSIS_COLS)

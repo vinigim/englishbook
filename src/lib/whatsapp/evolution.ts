@@ -823,6 +823,30 @@ export function createEvolutionProvider(): WhatsAppProvider {
      * garantida. Comparar pela `waPhoneKey`, que ignora o 9º dígito, cobre
      * as duas grafias.
      */
+    /**
+     * `/chat/getBase64FromMediaMessage` devolve o arquivo de uma mensagem que
+     * a Evolution ainda guarda, procurada pelo id. Áudio antigo, de antes de
+     * a instância guardar mensagens, volta como erro: aí é `null`.
+     */
+    async baixarMidia(providerMessageId) {
+      const cfg = readConfig();
+      let d: Record<string, unknown> | null;
+      try {
+        d = obj(
+          await call<unknown>(`/chat/getBase64FromMediaMessage/${cfg.instance}`, {
+            method: "POST",
+            body: { message: { key: { id: providerMessageId } }, convertToMp4: false },
+          }),
+        );
+      } catch (e) {
+        if (e instanceof Error && /Evolution API (400|404)/.test(e.message)) return null;
+        throw e;
+      }
+      const base64 = str(d?.base64);
+      if (!base64) return null;
+      return { base64, mimetype: str(d?.mimetype) };
+    },
+
     async checkNumbers(phonesE164) {
       const cfg = readConfig();
       if (phonesE164.length === 0) return {};
