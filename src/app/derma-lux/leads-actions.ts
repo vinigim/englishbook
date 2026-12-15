@@ -21,6 +21,7 @@ import {
 } from "@/lib/leads/taxonomy";
 import { resolverCidade } from "@/lib/geo/cidades";
 import { TIPOS_RESPOSTA } from "./leads-types";
+import { colunaExtraDoInstagram } from "./leads-shared";
 
 export type ActionResult = { ok: boolean; error?: string };
 
@@ -169,10 +170,12 @@ export async function reanalyzeLead(
  * isso à mão em centenas de leads.
  */
 const statusSchema = z.enum(LEAD_STATUSES).nullable();
+const motivoSchema = z.string().trim().max(300, "Motivo muito longo (máx. 300 caracteres).");
 
 export async function updateLeadStatus(
   id: string,
   status: string | null,
+  motivo?: string,
 ): Promise<ActionResult> {
   const supabase = await requireSupabase();
   if (!supabase) return { ok: false, error: "Sessão expirada. Entre novamente." };
@@ -184,22 +187,53 @@ export async function updateLeadStatus(
   const parsed = statusSchema.safeParse(status);
   if (!parsed.success) return { ok: false, error: "Situação inválida." };
 
+  // Regra do dono: "Descartado" só com motivo. Vale o motivo que veio junto
+  // ou um que já estava gravado (marcar de novo um lead já explicado).
+  const mudanca: { status: typeof parsed.data; motivo_descarte?: string } = {
+    status: parsed.data,
+  };
+  if (parsed.data === "descartado") {
+    const m = motivoSchema.safeParse(motivo ?? "");
+    if (!m.success) {
+      return { ok: false, error: m.error.issues[0]?.message ?? "Motivo inválido." };
+    }
+    if (m.data) {
+      mudanca.motivo_descarte = m.data;
+    } else {
+      const { data: atual } = await supabase
+        .from("wa_leads")
+        .select("motivo_descarte")
+        .eq("id", id)
+        .maybeSingle();
+      if (!atual?.motivo_descarte?.trim()) {
+        return { ok: false, error: "Descartado precisa de um motivo." };
+      }
+    }
+  }
+
   const { error } = await supabase
     .from("wa_leads")
-    .update({ status: parsed.data })
+    .update(mudanca)
     .eq("id", id);
 
-  if (error) return { ok: false, error: error.message };
+  if (error) {
+    return {
+      ok: false,
+      error: /motivo_descarte/.test(error.message)
+        ? "Falta rodar a migração 0035 no Supabase."
+        : error.message,
+    };
+  }
 
   revalidateLead(id);
   return { ok: true };
 }
 
 /**
- * Motivo do descarte (0035). Vazio apaga. Não muda a situação: o dono marca
- * "Descartado" e diz o porquê, e o motivo fica para revisar depois.
+ * Motivo do descarte (0035). Troca o motivo de um lead já descartado, ou
+ * apaga (vazio) o de um que não está mais descartado. Não muda a situação:
+ * marcar "Descartado" passa por `updateLeadStatus`, que exige o motivo.
  */
-const motivoSchema = z.string().trim().max(300, "Motivo muito longo (máx. 300 caracteres).");
 
 export async function salvarMotivoDescarte(
   id: string,
@@ -212,6 +246,21 @@ export async function salvarMotivoDescarte(
   const parsed = motivoSchema.safeParse(motivo);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Motivo inválido." };
+  }
+
+  // Apagar o motivo de um lead descartado deixaria um descarte sem porquê.
+  if (!parsed.data) {
+    const { data: atual } = await supabase
+      .from("wa_leads")
+      .select("status")
+      .eq("id", id)
+      .maybeSingle();
+    if (atual?.status === "descartado") {
+      return {
+        ok: false,
+        error: "Descartado precisa de um motivo. Para apagar, tire antes o Descartado.",
+      };
+    }
   }
 
   const { error } = await supabase
@@ -478,6 +527,58 @@ export async function definirInstagram(
     .update({ instagram_nao_encontrado_em: null })
     .eq("id", id)
     .not("instagram_nao_encontrado_em", "is", null);
+
+  revalidateLead(id);
+  return { ok: true };
+}
+
+/**
+ * Tira o @ errado do lead, sem pôr outro no lugar. O espelho de "Número
+ * errado": o Instagram some, o WhatsApp continua valendo, e a fila para de
+ * sugerir o direct.
+ *
+ * Marca `instagram_escolhido_em`, para a importação de planilha não devolver
+ * o mesmo @ (com a coluna vazia ela mantém o que está gravado, e com a marca
+ * ela não troca), e "Instagram não encontrado", para o lead aparecer como
+ * sem perfil. Um @ que vinha só de uma coluna extra da planilha sai dela
+ * também. O histórico de envios pelo Instagram fica como está.
+ */
+export async function removerInstagram(id: string): Promise<ActionResult> {
+  const supabase = await requireSupabase();
+  if (!supabase) return { ok: false, error: "Sessão expirada. Entre novamente." };
+  if (!idSchema.safeParse(id).success) return { ok: false, error: "ID inválido." };
+
+  const { data: lead, error: erroLeitura } = await supabase
+    .from("wa_leads")
+    .select("extra")
+    .eq("id", id)
+    .maybeSingle();
+  if (erroLeitura) return { ok: false, error: erroLeitura.message };
+  if (!lead) return { ok: false, error: "Lead não encontrado." };
+
+  const agora = new Date().toISOString();
+  const mudanca: Record<string, unknown> = {
+    instagram: null,
+    instagram_escolhido_em: agora,
+    instagram_nao_encontrado_em: agora,
+    needs_analysis: true,
+  };
+  const daExtra = colunaExtraDoInstagram(lead.extra);
+  if (daExtra && lead.extra && typeof lead.extra === "object") {
+    const extra = { ...(lead.extra as Record<string, unknown>) };
+    delete extra[daExtra[0]];
+    mudanca.extra = extra;
+  }
+
+  const { error } = await supabase.from("wa_leads").update(mudanca).eq("id", id);
+  if (error) {
+    return {
+      ok: false,
+      error: /instagram_(escolhido|nao_encontrado)_em/.test(error.message)
+        ? "Falta rodar as migrações 0019 e 0026 no Supabase."
+        : error.message,
+    };
+  }
 
   revalidateLead(id);
   return { ok: true };

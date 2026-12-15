@@ -352,6 +352,11 @@ login para IP de datacenter. Nome com médicos entre parênteses ("Clínica X
 - **@ errado:** ao lado do @ na ficha, "perfil errado?" abre a mesma busca. O
   @ atual vai como `excluir`: o prompt diz que ele está errado e o código o
   descarta mesmo se voltar.
+- **Remover @:** quando não há @ certo para pôr no lugar, "remover @" tira o
+  perfil e deixa só o WhatsApp (`removerInstagram`). Marca
+  `instagram_escolhido_em` e "Instagram não encontrado", para a planilha não
+  devolver o mesmo @. É o espelho de "Número errado", que tira o WhatsApp e
+  mantém o Instagram.
 - **O @ escolhido na ficha vale mais que a planilha.** `definirInstagram`
   marca `instagram_escolhido_em` (migração 0019), e a importação não troca um
   @ marcado, mesmo que a planilha traga outro. Sem a migração, as duas pontas
@@ -567,7 +572,9 @@ mensagem nossa, por WhatsApp ou Instagram, nos últimos
 `DIAS_ESPERA_REATIVACAO` (30) dias. São 30 dias, e não os 3 meses de
 `MESES_CLIENTE_ATIVO`, por escolha do dono: a reabordagem começa antes de o
 cliente virar "inativo", então a fila inclui clientes ainda ativos. Só o
-rótulo "descartado" do dono tira da fila, e frio confirmado também. O rótulo
+rótulo "descartado" do dono tira da fila, e frio confirmado também.
+"Descartado" só grava com motivo (`updateLeadStatus` recusa sem), e a IA
+nunca descarta sozinha: um "no momento não" fica na base. O rótulo
 "cliente" não tira: o dono marca assim quem já alugou, que é quem a fila
 procura. Regra em `paraReativar()`
 (`leads-shared.ts`).
