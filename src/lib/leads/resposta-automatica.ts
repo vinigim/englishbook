@@ -84,3 +84,47 @@ export function pareceRespostaAutomatica(texto: string | null | undefined): bool
   const t = normalizar(texto);
   return PADROES.some((p) => p.test(t));
 }
+
+/**
+ * Texto que é só emoji, pontuação ou risada curta: "👍", "🙏🏻", "❤️", "ok!".
+ * Quem responde só isso não está esperando nada da gente.
+ */
+const SO_REACAO = /^[\s\p{Extended_Pictographic}\p{Emoji_Modifier}‍️.!,;:()*_~-]*$/u;
+const RISADA_OU_OK = /^(ok+|okay|blz|beleza|obg|obrigad[oa]|show|top|kk+|rs+|haha+)[\s.!]*$/;
+
+export function eSoReacao(texto: string | null | undefined): boolean {
+  if (!texto) return false;
+  const t = texto.trim();
+  if (!t) return false;
+  if (SO_REACAO.test(t)) return true;
+  return RISADA_OU_OK.test(normalizar(t));
+}
+
+/**
+ * A última mensagem dele não pede resposta de gente: robô da clínica (texto de
+ * saudação, ausência, menu ou botões de atendente virtual) ou só uma reação
+ * (emoji, figurinha). A Fila do dia põe esses leads no fim, em "Resposta
+ * automática ou só emoji", para "Responder" ficar com quem espera de verdade.
+ *
+ * Mídia (áudio, foto, vídeo) é de gente: entra em "Responder".
+ */
+export function semGenteEsperando(msg: {
+  body: string | null;
+  message_type: string | null;
+  /** Para "other" sem texto: é álbum de fotos (gente) ou não? */
+  album?: boolean;
+}): boolean {
+  switch (msg.message_type) {
+    case "sticker":
+      return true;
+    case "other":
+      // Com texto, é reação (o emoji vem no corpo); sem texto, são os botões
+      // e listas de atendente virtual — menos o álbum de fotos, que é gente.
+      return msg.body ? true : !msg.album;
+    case "text":
+    case null:
+      return pareceRespostaAutomatica(msg.body) || eSoReacao(msg.body);
+    default:
+      return false;
+  }
+}

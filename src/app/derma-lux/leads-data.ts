@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { priorityScore } from "./leads-shared";
-import { hojeSP, type FilaDoDia } from "./fila-do-dia";
+import { hojeSP, type FilaDoDia, type MotivoSaida } from "./fila-do-dia";
 import type {
   Lead,
   LeadAnalysis,
@@ -395,15 +395,69 @@ export async function getLeadsParaExportar(
 
 /**
  * A Fila do dia de hoje (0032), ou null se ainda não foi montada — ou se a
- * migração não rodou: a tela mostra o botão de montar, nunca quebra.
+ * migração não rodou: a tela mostra o botão de montar, nunca quebra. Junto, as
+ * saídas já gravadas hoje (0036), que fazem o "feito" não andar para trás.
  */
 export async function getFilaDoDia(): Promise<FilaDoDia | null> {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("fila_do_dia")
-    .select("dia, gerada_em, secoes, locacoes_7d")
-    .eq("dia", hojeSP())
-    .maybeSingle();
+  const hoje = hojeSP();
+  const [{ data, error }, saidasRes] = await Promise.all([
+    supabase
+      .from("fila_do_dia")
+      .select("dia, gerada_em, secoes, locacoes_7d")
+      .eq("dia", hoje)
+      .maybeSingle(),
+    supabase.from("fila_do_dia_saidas").select("lead_id, motivo").eq("dia", hoje),
+  ]);
   if (error || !data) return null;
-  return data as FilaDoDia;
+  // Sem a migração 0036 a consulta das saídas falha: a fila segue como antes.
+  const saidas: Record<string, MotivoSaida> = {};
+  for (const r of (saidasRes.data ?? []) as { lead_id: string; motivo: MotivoSaida }[]) {
+    saidas[r.lead_id] = r.motivo;
+  }
+  return { ...(data as FilaDoDia), saidas };
+}
+
+/**
+ * Contatos novos no WhatsApp hoje: leads que receberam a PRIMEIRA mensagem
+ * nossa hoje (WhatsApp do Radar ou "Já chamei por fora"), sem nenhuma conversa
+ * antes. É o número que pesa no risco do chip, e que o dono contava na mão.
+ */
+export async function contarNovosWhatsAppHoje(agora: Date = new Date()): Promise<number> {
+  const supabase = await createClient();
+  const hoje = hojeSP(agora);
+  // Meia-noite de São Paulo (UTC−3 o ano todo desde 2019).
+  const inicio = new Date(`${hoje}T00:00:00-03:00`).toISOString();
+
+  const { data: saidas, error } = await supabase
+    .from("wa_messages")
+    .select("lead_id")
+    .eq("direction", "out")
+    .gte("sent_at", inicio)
+    .not("lead_id", "is", null)
+    .limit(PAGINA);
+  if (error) return 0;
+  const candidatos = new Set((saidas ?? []).map((m) => m.lead_id as string));
+
+  const { data: porFora } = await supabase
+    .from("wa_leads")
+    .select("id")
+    .gte("contato_fora_em", inicio)
+    .limit(PAGINA);
+  for (const l of porFora ?? []) candidatos.add(l.id as string);
+  if (candidatos.size === 0) return 0;
+
+  // Uma contagem por lead: são dezenas por dia, e trazer o histórico inteiro
+  // de cada um esbarraria no corte de 1.000 linhas do PostgREST.
+  const novos = await Promise.all(
+    [...candidatos].map(async (id) => {
+      const { count, error: e } = await supabase
+        .from("wa_messages")
+        .select("id", { count: "exact", head: true })
+        .eq("lead_id", id)
+        .lt("sent_at", inicio);
+      return !e && (count ?? 0) === 0;
+    }),
+  );
+  return novos.filter(Boolean).length;
 }

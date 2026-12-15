@@ -73,6 +73,13 @@ export type Lead = {
   /** Por que o dono descartou o lead (0035). */
   motivo_descarte?: string | null;
   /**
+   * O dono chamou o lead fora do WhatsApp do Radar: outro celular, ligação
+   * (0036). Conta como mensagem nossa para a fila e para a cadência.
+   */
+  contato_fora_em?: string | null;
+  /** O dono marcou "Segui no Instagram" (0036): conta no limite de follows do dia. */
+  instagram_seguido_em?: string | null;
+  /**
    * Chaves de telefone que o lead já usou (0031). "Trocar telefone" e a
    * coluna "Telefone anterior" da planilha põem o número velho aqui.
    * Opcionais para não quebrar antes da migração rodar.

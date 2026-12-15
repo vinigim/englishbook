@@ -53,7 +53,9 @@ import {
   temperaturaEfetiva,
 } from "../../../leads-shared";
 import {
+  marcarContatoFora,
   marcarInstagramEnviado,
+  marcarSeguidoInstagram,
   marcarTipoResposta,
   registerDraftCopied,
   reanalyzeLead,
@@ -456,6 +458,40 @@ export function LeadDetailClient({
           ? "Marcado como enviado pelo Instagram e como frio confirmado."
           : "Marcação removida.",
       };
+    });
+  }
+
+  /**
+   * "Já chamei por fora": a mensagem saiu por outro celular ou foi ligação, e
+   * o WhatsApp do Radar nunca vai vê-la. Sem a marca, o lead seguia "nunca
+   * abordado" e voltava à Fila do dia no dia seguinte.
+   */
+  function marcarFora(feito: boolean) {
+    executar("mensagem", async () => {
+      const r = await marcarContatoFora(lead.id, feito);
+      if (!r.ok) {
+        return { onde: "mensagem", tipo: "erro", texto: r.error ?? "Não consegui salvar." };
+      }
+      router.refresh();
+      return {
+        onde: "mensagem",
+        tipo: "info",
+        texto: feito
+          ? "Marcado como chamado por fora. A cadência conta a partir de agora."
+          : "Marcação removida.",
+      };
+    });
+  }
+
+  /** "Segui no Instagram": conta no limite de follows do dia, na Fila do dia. */
+  function marcarSeguido(seguido: boolean) {
+    executar("mensagem", async () => {
+      const r = await marcarSeguidoInstagram(lead.id, seguido);
+      if (!r.ok) {
+        return { onde: "mensagem", tipo: "erro", texto: r.error ?? "Não consegui salvar." };
+      }
+      router.refresh();
+      return null;
     });
   }
 
@@ -1220,6 +1256,10 @@ export function LeadDetailClient({
                   ? `Ele falou por último ${relativeDays(contato.desde)} — responder é com você.`
                   : contato.estado === "aguardando_ele" && !contato.canal
                     ? `Você marcou este lead como ${LEAD_STATUS_LABEL[lead.status ?? "em_conversa"]}, então ele não conta como nunca abordado — mas nenhuma mensagem sua está registrada aqui.`
+                    : contato.estado === "aguardando_ele" &&
+                        lead.contato_fora_em &&
+                        contato.desde === lead.contato_fora_em
+                    ? `Você chamou por fora do WhatsApp do Radar ${relativeDays(contato.desde)} e ele ainda não respondeu.`
                     : contato.estado === "aguardando_ele"
                     ? `Você mandou pelo WhatsApp ${relativeDays(contato.desde)} e ele ainda não respondeu.`
                     : lead.phone_e164
@@ -1227,10 +1267,35 @@ export function LeadDetailClient({
                         // vir marcado como "nunca abordado" parece defeito: a
                         // mensagem do WhatsApp só chega aqui quando volta do
                         // celular, na sincronização.
-                        "Ninguém abordou este lead ainda — ou você mandou e ainda não sincronizou. O que sai pelo seu WhatsApp só aparece aqui depois de “Sincronizar histórico”."
+                        "Ninguém abordou este lead pelo WhatsApp do Radar. Se você chamou por outro celular ou ligou, marque abaixo: senão ele volta à Fila do dia."
                       : "Ninguém abordou este lead ainda."}
               </p>
             )}
+
+            {contato.estado === "nunca_abordado" || lead.contato_fora_em ? (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                {lead.contato_fora_em ? (
+                  <>
+                    <Badge variant="success" className="whitespace-nowrap">
+                      ✓ chamado por fora
+                    </Badge>
+                    <span className="text-xs text-muted">{relativeDays(lead.contato_fora_em)}</span>
+                    <button
+                      type="button"
+                      disabled={pendente}
+                      onClick={() => marcarFora(false)}
+                      className="text-xs text-muted underline disabled:opacity-50"
+                    >
+                      desmarcar
+                    </button>
+                  </>
+                ) : (
+                  <Button size="sm" variant="secondary" loading={pendente} onClick={() => marcarFora(true)}>
+                    Já chamei por fora
+                  </Button>
+                )}
+              </div>
+            ) : null}
 
             {/* A marcação de envio fica em linha própria: ela não é uma saída
                 para outro app como as de cima, é o registro de que já saiu. */}
@@ -1255,14 +1320,38 @@ export function LeadDetailClient({
                   </div>
                 ) : (
                   <>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      loading={pendente}
-                      onClick={() => marcarEnviado(true)}
-                    >
-                      Já enviei pelo Instagram
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        loading={pendente}
+                        onClick={() => marcarEnviado(true)}
+                      >
+                        Já enviei pelo Instagram
+                      </Button>
+                      {lead.instagram_seguido_em ? (
+                        <span className="text-xs text-muted">
+                          ✓ seguido {relativeDays(lead.instagram_seguido_em)} ·{" "}
+                          <button
+                            type="button"
+                            disabled={pendente}
+                            onClick={() => marcarSeguido(false)}
+                            className="underline disabled:opacity-50"
+                          >
+                            desmarcar
+                          </button>
+                        </span>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          loading={pendente}
+                          onClick={() => marcarSeguido(true)}
+                        >
+                          Segui no Instagram
+                        </Button>
+                      )}
+                    </div>
                     <p className="text-xs text-muted mt-1.5">
                       O que sai pelo WhatsApp volta na sincronização e o painel
                       percebe sozinho. O Instagram não volta nunca — essa marca
