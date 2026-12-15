@@ -36,6 +36,7 @@ import {
   ParametrosRealizadosCard,
   SeletorLocacao,
   VinculoDaConsulta,
+  CasoDaConsulta,
   rotuloLocacao,
 } from "./Locacao";
 
@@ -141,6 +142,14 @@ export function ParametrosClient({
   }
 
   function aoAtualizar(c: ConsultaGravada) {
+    // Se o formulário ainda mostra o caso desta resposta, acompanha a correção
+    // de indicação ou região; se o médico já mexeu nele, não sobrescreve.
+    const formularioIgual =
+      entradaDaResposta !== null &&
+      JSON.stringify(normalizarEntrada(entrada)) ===
+        JSON.stringify(normalizarEntrada(entradaDaResposta));
+    if (formularioIgual) setEntrada(normalizarEntrada(c.entrada));
+    setEntradaDaResposta(c.entrada);
     setResposta(c.resposta);
     setRentalId(c.resposta.locacao?.id ?? null);
     router.refresh();
@@ -291,10 +300,13 @@ function Resultado({
             </span>
           ) : null}
         </div>
-        <p className="text-xs text-muted">
-          {INDICACAO_LABEL[entrada.indicacao]} · {REGIAO_LABEL[entrada.regiao]} ·
-          fototipo {entrada.fototipo} · {entrada.sessao === "primeira" ? "1ª sessão" : "sessão subsequente"}
-        </p>
+        <CasoDaConsulta
+          key={`${resposta.id ?? "nova"}-${entrada.indicacao}-${entrada.regiao}`}
+          resposta={resposta}
+          entrada={entrada}
+          editavel={!semVinculo}
+          onAtualizada={onAtualizada}
+        />
         <p className="text-ink">{r.resumo}</p>
         {!semVinculo ? (
           <VinculoDaConsulta

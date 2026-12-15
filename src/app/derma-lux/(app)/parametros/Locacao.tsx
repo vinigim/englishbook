@@ -6,11 +6,18 @@ import { Button } from "@/components/ui/Button";
 import { Input, Label } from "@/components/ui/Input";
 import { cn } from "@/lib/utils";
 import {
+  INDICACOES,
+  INDICACAO_LABEL,
+  REGIOES,
+  REGIAO_LABEL,
   MODOS_EMISSAO,
   MODOS_VARREDURA,
   realizadoAPartirDe,
   type ConsultaGravada,
+  type EntradaConsulta,
+  type Indicacao,
   type ParametrosRealizados,
+  type Regiao,
   type RespostaConsulta,
   type VinculoLocacao,
 } from "@/lib/laser/tipos";
@@ -104,7 +111,12 @@ export function SeletorLocacao({
 // ============================================================================
 async function atualizar(
   id: string,
-  corpo: { rentalId?: string | null; realizado?: ParametrosRealizados | null },
+  corpo: {
+    rentalId?: string | null;
+    realizado?: ParametrosRealizados | null;
+    indicacao?: Indicacao;
+    regiao?: Regiao;
+  },
 ): Promise<{ ok: true; consulta: ConsultaGravada } | { ok: false; erro: string }> {
   try {
     const res = await fetch(`/api/laser/consultas/${id}`, {
@@ -120,6 +132,122 @@ async function atualizar(
   } catch {
     return { ok: false, erro: "Falha de rede ao salvar." };
   }
+}
+
+// ============================================================================
+//  Região e indicação de uma consulta gravada
+// ============================================================================
+/**
+ * Corrige a indicação e a região de um registro já salvo, sem consultar a IA
+ * de novo nem criar outra linha. A recomendação gravada não muda.
+ */
+export function CasoDaConsulta({
+  resposta,
+  entrada,
+  editavel,
+  onAtualizada,
+}: {
+  resposta: RespostaConsulta;
+  entrada: EntradaConsulta;
+  editavel: boolean;
+  onAtualizada: (c: ConsultaGravada) => void;
+}) {
+  const [editando, setEditando] = useState(false);
+  const [indicacao, setIndicacao] = useState<Indicacao>(entrada.indicacao);
+  const [regiao, setRegiao] = useState<Regiao>(entrada.regiao);
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+
+  const resumo = (
+    <>
+      {INDICACAO_LABEL[entrada.indicacao]} · {REGIAO_LABEL[entrada.regiao]} · fototipo{" "}
+      {entrada.fototipo} · {entrada.sessao === "primeira" ? "1ª sessão" : "sessão subsequente"}
+    </>
+  );
+
+  if (!editavel || !resposta.id) return <p className="text-xs text-muted">{resumo}</p>;
+
+  async function salvar() {
+    const corpo: { indicacao?: Indicacao; regiao?: Regiao } = {};
+    if (indicacao !== entrada.indicacao) corpo.indicacao = indicacao;
+    if (regiao !== entrada.regiao) corpo.regiao = regiao;
+    if (!corpo.indicacao && !corpo.regiao) return setEditando(false);
+    setSalvando(true);
+    setErro(null);
+    const r = await atualizar(resposta.id!, corpo);
+    setSalvando(false);
+    if (!r.ok) return setErro(r.erro);
+    setEditando(false);
+    onAtualizada(r.consulta);
+  }
+
+  return (
+    <div className="text-xs">
+      {!editando ? (
+        <p className="text-muted">
+          {resumo}
+          <button
+            type="button"
+            className="ml-2 text-accent underline hover:text-ink"
+            onClick={() => {
+              setIndicacao(entrada.indicacao);
+              setRegiao(entrada.regiao);
+              setErro(null);
+              setEditando(true);
+            }}
+          >
+            Corrigir indicação ou região
+          </button>
+        </p>
+      ) : (
+        <div className="space-y-2 text-sm">
+          <div>
+            <Label htmlFor="corrigir-indicacao">Indicação</Label>
+            <select
+              id="corrigir-indicacao"
+              className={CAMPO}
+              value={indicacao}
+              onChange={(e) => setIndicacao(e.target.value as Indicacao)}
+            >
+              {INDICACOES.map((i) => (
+                <option key={i} value={i}>
+                  {INDICACAO_LABEL[i]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <Label htmlFor="corrigir-regiao">Região</Label>
+            <select
+              id="corrigir-regiao"
+              className={CAMPO}
+              value={regiao}
+              onChange={(e) => setRegiao(e.target.value as Regiao)}
+            >
+              {REGIOES.map((r) => (
+                <option key={r} value={r}>
+                  {REGIAO_LABEL[r]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <p className="text-xs text-muted">
+            Só corrige o registro. A recomendação gravada continua a mesma e a IA
+            não é consultada de novo.
+          </p>
+          <div className="flex gap-2">
+            <Button size="sm" loading={salvando} onClick={salvar}>
+              Salvar
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setEditando(false)}>
+              Cancelar
+            </Button>
+          </div>
+        </div>
+      )}
+      {erro ? <p className="text-xs text-accent mt-1">{erro}</p> : null}
+    </div>
+  );
 }
 
 // ============================================================================
