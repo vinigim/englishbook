@@ -254,6 +254,17 @@ export interface WhatsAppProvider {
    * Nunca devolve o segredo, só se ele confere.
    */
   webhookConfig?(): Promise<WebhookConfig | null>;
+
+  /**
+   * O arquivo de uma mídia já recebida (hoje, para transcrever áudio), em
+   * base64. `null` quando o provedor não tem mais a mensagem.
+   *
+   * Opcional: só a Evolution implementa. Quem chama decide para onde o
+   * conteúdo vai; esta função só busca.
+   */
+  baixarMidia?(
+    providerMessageId: string,
+  ): Promise<{ base64: string; mimetype: string | null } | null>;
 }
 
 export type WebhookConfig = {

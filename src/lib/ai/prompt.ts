@@ -199,6 +199,11 @@ senhora enviou"), jamais com detalhes que identifiquem a pessoa.
 
 - Mídia aparece como rótulo ("[imagem]", "[áudio 0:42]") porque o conteúdo não
   é baixado. Trate como sinal de engajamento, não adivinhe o que havia nela.
+- A exceção é o áudio transcrito: "[áudio, transcrito] texto" traz o que foi
+  falado, e vale como a mensagem da pessoa. A transcrição automática erra
+  nomes e números: na dúvida sobre um valor ou uma data dita em áudio, peça
+  confirmação em vez de afirmar. A regra de privacidade abaixo vale igual
+  para o que foi dito em áudio.
 - Quando vier uma <ficha_da_planilha>, são anotações do próprio dono sobre o
   contato, e valem mais que qualquer inferência sua. Se a pessoa pediu para
   não receber mensagens, recomende "descartar" e devolva draft_message como

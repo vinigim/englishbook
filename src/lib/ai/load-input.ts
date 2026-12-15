@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Lead, LeadRental, WaMessage } from "@/app/derma-lux/leads-types";
 import type { AnalysisInput } from "./lead-analysis";
 import type { EquipmentInfo } from "./prompt";
+import { transcreverAudiosDoLead } from "./transcrever";
 
 /**
  * Monta o contexto de análise de um lead a partir do banco.
@@ -42,13 +43,31 @@ export async function loadAnalysisInput(
 
   if (!leadData) return null;
 
-  const [messagesRes, rentalsRes] = await Promise.all([
-    admin
+  // Áudio sem texto vira texto antes de a IA ler a conversa. Nunca lança, e
+  // sem GROQ_API_KEY não faz nada.
+  await transcreverAudiosDoLead(admin, leadId);
+
+  const buscarMensagens = async () => {
+    const r = await admin
       .from("wa_messages")
-      .select(MESSAGE_COLS)
+      .select(`${MESSAGE_COLS}, transcricao`)
       .eq("lead_id", leadId)
       .order("sent_at", { ascending: false })
-      .limit(messageLimit),
+      .limit(messageLimit);
+    // Sem a migração 0037 a coluna não existe: lê como antes.
+    if (r.error && /transcricao/.test(r.error.message)) {
+      return admin
+        .from("wa_messages")
+        .select(MESSAGE_COLS)
+        .eq("lead_id", leadId)
+        .order("sent_at", { ascending: false })
+        .limit(messageLimit);
+    }
+    return r;
+  };
+
+  const [messagesRes, rentalsRes] = await Promise.all([
+    buscarMensagens(),
     admin
       .from("rentals")
       .select("id, date, price, specialty, notes, equipment:equip_id (name)")
