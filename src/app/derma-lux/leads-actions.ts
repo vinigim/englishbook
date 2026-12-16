@@ -12,7 +12,13 @@ import { toInstagramHandle } from "@/lib/leads/instagram";
 import { toLeadPhone } from "@/lib/leads/phone";
 import { trocarTelefone } from "@/lib/leads/troca-telefone";
 import { gerarFilaDoDia } from "@/lib/leads/fila-servidor";
-import { fimDeSemanaSP, hojeSP } from "./fila-do-dia";
+import {
+  fimDeSemanaSP,
+  hojeSP,
+  MOTIVOS_MANUAIS,
+  MOTIVOS_SAIDA,
+  SECOES,
+} from "./fila-do-dia";
 import { getWhatsAppProvider } from "@/lib/whatsapp";
 import {
   EFFECTIVE_TEMPERATURES,
@@ -1057,6 +1063,133 @@ export async function montarFilaDoDiaAgora(): Promise<ActionResult> {
     return { ok: false, error: e instanceof Error ? e.message : "Falha ao montar a fila." };
   }
   revalidatePath("/derma-lux/leads");
+  return { ok: true };
+}
+
+const saidaSchema = z.object({
+  leadId: idSchema,
+  secao: z.enum(SECOES),
+  motivo: z.enum(MOTIVOS_SAIDA),
+});
+
+function erroDaSaida(message: string): string {
+  return /fila_do_dia_saidas|contato_fora_em|instagram_seguido_em/.test(message)
+    ? "Falta rodar a migração 0036 no Supabase."
+    : message;
+}
+
+/**
+ * Grava que itens saíram da fila de hoje, com o motivo que a tela deduziu
+ * (mensagem enviada, respondido, tirado do jogo). Chamado pela própria Fila do
+ * dia assim que percebe a saída: daí em diante o item fica feito, mesmo que o
+ * lead mude de estado. A primeira saída vale; repetir não muda nada.
+ */
+export async function gravarSaidasDaFila(itens: unknown): Promise<ActionResult> {
+  const supabase = await requireSupabase();
+  if (!supabase) return { ok: false, error: "Sessão expirada. Entre novamente." };
+
+  const parsed = z.array(saidaSchema).max(200).safeParse(itens);
+  if (!parsed.success) return { ok: false, error: "Itens inválidos." };
+  if (parsed.data.length === 0) return { ok: true };
+
+  const dia = hojeSP();
+  const { error } = await supabase.from("fila_do_dia_saidas").upsert(
+    parsed.data.map((i) => ({ dia, lead_id: i.leadId, secao: i.secao, motivo: i.motivo })),
+    { onConflict: "dia,lead_id", ignoreDuplicates: true },
+  );
+  if (error) return { ok: false, error: erroDaSaida(error.message) };
+  return { ok: true };
+}
+
+const tirarSchema = z.object({
+  leadId: idSchema,
+  secao: z.enum(SECOES),
+  motivo: z.enum(MOTIVOS_MANUAIS),
+});
+
+/**
+ * "Tirar da fila…" no item: o dono diz por que o lead sai hoje. Além de gravar
+ * a saída, a escolha deixa a marca no lead, para valer fora da fila também:
+ *
+ *  - já chamei por fora: `contato_fora_em` (conta como mensagem nossa);
+ *  - resposta automática: `resposta_manual` = automática;
+ *  - número errado: `numero_errado_em` (sai do WhatsApp, o Instagram segue);
+ *  - duplicado e sem canal: só a saída, que também tira o lead da prospecção
+ *    nos próximos dias. Duplicado de verdade se resolve com "Juntar com outro
+ *    lead" na ficha.
+ */
+export async function tirarDaFila(input: unknown): Promise<ActionResult> {
+  const supabase = await requireSupabase();
+  if (!supabase) return { ok: false, error: "Sessão expirada. Entre novamente." };
+
+  const parsed = tirarSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Dados inválidos." };
+  const { leadId, secao, motivo } = parsed.data;
+
+  const agora = new Date().toISOString();
+  const marca =
+    motivo === "ja_chamei"
+      ? { contato_fora_em: agora, needs_analysis: true }
+      : motivo === "robo"
+        ? { resposta_manual: "automatica" as const }
+        : motivo === "numero_errado"
+          ? { numero_errado_em: agora }
+          : null;
+  if (marca) {
+    const { error } = await supabase.from("wa_leads").update(marca).eq("id", leadId);
+    if (error) return { ok: false, error: erroDaSaida(error.message) };
+  }
+
+  // A escolha do dono vence uma saída deduzida antes (upsert sem ignorar).
+  const { error } = await supabase
+    .from("fila_do_dia_saidas")
+    .upsert(
+      { dia: hojeSP(), lead_id: leadId, secao, motivo, criado_em: agora },
+      { onConflict: "dia,lead_id" },
+    );
+  if (error) return { ok: false, error: erroDaSaida(error.message) };
+
+  revalidateLead(leadId);
+  return { ok: true };
+}
+
+/**
+ * "Já chamei por fora" na ficha: mensagem mandada por outro celular ou por
+ * ligação, que o WhatsApp do Radar não vê. `false` desfaz um toque errado.
+ * Marca `needs_analysis`: "já falei com ele" muda o que a IA sugere.
+ */
+export async function marcarContatoFora(id: string, feito: boolean): Promise<ActionResult> {
+  const supabase = await requireSupabase();
+  if (!supabase) return { ok: false, error: "Sessão expirada. Entre novamente." };
+  if (!idSchema.safeParse(id).success) return { ok: false, error: "ID inválido." };
+
+  const { error } = await supabase
+    .from("wa_leads")
+    .update({ contato_fora_em: feito ? new Date().toISOString() : null, needs_analysis: true })
+    .eq("id", id);
+  if (error) return { ok: false, error: erroDaSaida(error.message) };
+
+  revalidateLead(id);
+  return { ok: true };
+}
+
+/**
+ * "Segui no Instagram": conta no limite diário de follows da Fila do dia.
+ * `false` desfaz um toque errado. Não mexe na temperatura nem na fila: seguir
+ * não é abordar.
+ */
+export async function marcarSeguidoInstagram(id: string, seguido: boolean): Promise<ActionResult> {
+  const supabase = await requireSupabase();
+  if (!supabase) return { ok: false, error: "Sessão expirada. Entre novamente." };
+  if (!idSchema.safeParse(id).success) return { ok: false, error: "ID inválido." };
+
+  const { error } = await supabase
+    .from("wa_leads")
+    .update({ instagram_seguido_em: seguido ? new Date().toISOString() : null })
+    .eq("id", id);
+  if (error) return { ok: false, error: erroDaSaida(error.message) };
+
+  revalidateLead(id);
   return { ok: true };
 }
 

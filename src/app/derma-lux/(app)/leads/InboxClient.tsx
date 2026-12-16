@@ -352,9 +352,11 @@ function ultimaMensagemMs(row: LeadInboxRow): number | null {
 export function InboxClient({
   rows,
   fila,
+  novosWhatsApp,
 }: {
   rows: LeadInboxRow[];
   fila: FilaDoDiaTipo | null;
+  novosWhatsApp?: number;
 }) {
   // Os filtros moram na URL. Antes moravam só no estado do componente, e abrir
   // um lead e voltar zerava tudo — o dono refazia a mesma filtragem a cada
@@ -680,7 +682,7 @@ export function InboxClient({
 
   return (
     <div>
-      <FilaDoDia fila={fila} rows={rows} />
+      <FilaDoDia fila={fila} rows={rows} novosWhatsApp={novosWhatsApp} />
       <div ref={barra} className="mb-4 space-y-2">
         {/*
           No celular os chips rolam na horizontal em vez de quebrar em três

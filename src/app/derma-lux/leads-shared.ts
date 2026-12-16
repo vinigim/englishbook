@@ -161,13 +161,24 @@ export type EstadoContato = {
   canal: "whatsapp" | "instagram" | null;
 };
 
+function maisRecenteIso(a: string | null, b: string | null): string | null {
+  if (!a) return b;
+  if (!b) return a;
+  return new Date(a).getTime() >= new Date(b).getTime() ? a : b;
+}
+
 export function estadoContato(
   lead: Pick<
     Lead,
-    "last_inbound_at" | "last_outbound_at" | "instagram_sent_at" | "status"
+    "last_inbound_at" | "last_outbound_at" | "instagram_sent_at" | "status" | "contato_fora_em"
   >,
 ): EstadoContato {
-  const { last_inbound_at, last_outbound_at, instagram_sent_at } = lead;
+  const { last_inbound_at, instagram_sent_at } = lead;
+  // "Já chamei por fora" (0036): mensagem mandada por outro celular ou
+  // ligação. Vale como saída pelo WhatsApp, que é por onde ela vai na prática,
+  // e a cadência conta a partir dela. Sem isto, o lead chamado por outro
+  // aparelho seguia "nunca abordado" e voltava à fila no dia seguinte.
+  const last_outbound_at = maisRecenteIso(lead.last_outbound_at, lead.contato_fora_em ?? null);
 
   // Ele falou por último: a bola é nossa. Mesma regra de sempre, agora num
   // lugar só — ela estava copiada na lista, no priorityScore e no prompt da IA.

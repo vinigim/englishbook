@@ -1,54 +1,91 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
 import {
+  ALERTA_INSTAGRAM,
+  ALERTA_WHATSAPP_NOVOS,
+  contarNuncaAbordados,
   directsHoje,
   fimDeSemanaSP,
-  itemFeito,
-  META_PRIMEIRO_INSTAGRAM,
+  followsHoje,
+  LIMITE_INSTAGRAM,
+  LIMITE_WHATSAPP_NOVOS,
+  MOTIVO_SAIDA_LABEL,
+  MOTIVOS_MANUAIS,
+  motivoFeito,
   SECAO_DICA,
   SECAO_LABEL,
   SECOES,
   type FilaDoDia as Fila,
+  type MotivoManual,
+  type MotivoSaida,
   type Secao,
 } from "../../fila-do-dia";
 import { leadDisplayName } from "../../leads-shared";
 import type { LeadInboxRow } from "../../leads-types";
-import { montarFilaDoDiaAgora } from "../../leads-actions";
+import { gravarSaidasDaFila, montarFilaDoDiaAgora, tirarDaFila } from "../../leads-actions";
 import { marcarLeadAbertoDoRadar } from "./filtros-radar";
 
 /**
- * Fila do dia, no topo do Radar. A lista vem pronta das 6h (`fila_do_dia`);
- * o "feito" é calculado aqui, com os leads ao vivo: mensagem nossa depois da
- * montagem, ou o lead tirado do jogo. Ver `itemFeito()`.
+ * Fila do dia, no topo do Radar. A lista vem pronta das 6h (`fila_do_dia`).
+ *
+ * O "feito" tem duas fontes. A gravada (`fila.saidas`, 0036) vale primeiro e
+ * não volta atrás. A deduzida (`motivoFeito()`: mensagem nossa depois da
+ * montagem, resposta dada, lead tirado do jogo) é gravada assim que aparece,
+ * para que uma mudança posterior no lead não devolva o item à fila e o
+ * contador não ande para trás.
  */
 export function FilaDoDia({
   fila,
   rows,
+  novosWhatsApp,
 }: {
   fila: Fila | null;
   rows: LeadInboxRow[];
+  /** Contatos novos no WhatsApp hoje (`contarNovosWhatsAppHoje`). */
+  novosWhatsApp?: number;
 }) {
   const router = useRouter();
   const [montando, startMontar] = useTransition();
   const [erro, setErro] = useState<string | null>(null);
+  // Saídas marcadas nesta visita, antes de a página recarregar do servidor.
+  const [locais, setLocais] = useState<Record<string, MotivoSaida>>({});
 
   const porId = useMemo(() => new Map(rows.map((r) => [r.lead.id, r])), [rows]);
 
   const secoes = useMemo(() => {
     if (!fila) return [];
+    const gravadas = { ...(fila.saidas ?? {}), ...locais };
     return SECOES.map((secao) => {
       const itens = (fila.secoes[secao] ?? []).map((item) => {
         const row = porId.get(item.leadId);
-        return { ...item, row, feito: itemFeito(row, secao, fila.gerada_em) };
+        const gravada = gravadas[item.leadId] ?? null;
+        const deduzida = gravada ? null : motivoFeito(row, secao, fila.gerada_em);
+        const motivo = gravada ?? deduzida;
+        return { ...item, secao, row, motivo, feito: motivo !== null, aGravar: deduzida };
       });
       return { secao, itens, feitos: itens.filter((i) => i.feito).length };
     }).filter((s) => s.itens.length > 0);
-  }, [fila, porId]);
+  }, [fila, porId, locais]);
+
+  // Grava as saídas deduzidas que ainda não estão no banco. Uma vez por item:
+  // se a gravação falhar (migração ausente), a tela segue com a dedução.
+  const enviados = useRef(new Set<string>());
+  useEffect(() => {
+    const novos = secoes
+      .flatMap((s) => s.itens)
+      .filter((i) => i.aGravar && !enviados.current.has(i.leadId))
+      .map((i) => ({ leadId: i.leadId, secao: i.secao, motivo: i.aGravar! }));
+    if (novos.length === 0) return;
+    for (const n of novos) enviados.current.add(n.leadId);
+    void gravarSaidasDaFila(novos);
+  }, [secoes]);
+
+  const nunca = useMemo(() => contarNuncaAbordados(rows), [rows]);
 
   if (!fila && fimDeSemanaSP()) {
     return (
@@ -89,7 +126,9 @@ export function FilaDoDia({
     );
   }
 
-  const directs = directsHoje(rows.map((r) => r.lead));
+  const leads = rows.map((r) => r.lead);
+  const directs = directsHoje(leads);
+  const follows = followsHoje(leads);
   const total = secoes.reduce((n, s) => n + s.itens.length, 0);
   const feitos = secoes.reduce((n, s) => n + s.feitos, 0);
   // A primeira seção com pendência abre sozinha: é por onde começar.
@@ -112,6 +151,8 @@ export function FilaDoDia({
         />
       </div>
 
+      <LimitesDoDia novosWhatsApp={novosWhatsApp} directs={directs} follows={follows} />
+
       {total === 0 ? (
         <p className="text-sm text-muted mt-3">Nada na fila hoje.</p>
       ) : (
@@ -123,19 +164,18 @@ export function FilaDoDia({
               itens={itens}
               feitos={f}
               aberta={secao === primeiraAberta}
+              aoTirar={(leadId, motivo) => setLocais((m) => ({ ...m, [leadId]: motivo }))}
             />
           ))}
         </div>
       )}
 
-      <p
-        className={cn(
-          "text-sm mt-3",
-          directs >= META_PRIMEIRO_INSTAGRAM ? "text-accent font-medium" : "text-muted",
-        )}
-      >
-        Instagram hoje: {directs} de {META_PRIMEIRO_INSTAGRAM} directs
-        {directs >= META_PRIMEIRO_INSTAGRAM ? ", limite do dia atingido" : ""}.
+      <p className="text-sm text-muted mt-3">
+        Nunca abordados: {nunca.total}. Com WhatsApp confirmado {nunca.comWhatsApp}
+        {" · "}só Instagram {nunca.soInstagram}
+        {nunca.naoVerificados ? ` · número não verificado ${nunca.naoVerificados}` : ""}
+        {" · "}sem canal {nunca.semCanal}
+        {nunca.semCanal ? " (não entram na fila)" : ""}.
       </p>
 
       {fila.locacoes_7d > 0 ? (
@@ -152,16 +192,71 @@ export function FilaDoDia({
   );
 }
 
+/**
+ * Os limites que o dono controlava na mão. Contatos novos no WhatsApp: risco
+ * do chip. Directs e follows no Instagram: bloqueio da conta. Fica em destaque
+ * a partir do alerta, e diz quando o limite chegou.
+ */
+function LimitesDoDia({
+  novosWhatsApp,
+  directs,
+  follows,
+}: {
+  novosWhatsApp?: number;
+  directs: number;
+  follows: number;
+}) {
+  const linha = (rotulo: string, n: number, limite: number, alerta: number) => (
+    <span
+      className={cn(
+        "whitespace-nowrap",
+        n >= limite ? "text-accent font-medium" : n >= alerta ? "text-ink font-medium" : "text-muted",
+      )}
+    >
+      {rotulo} {n} de {limite}
+      {n >= limite ? ", limite atingido" : n >= alerta ? ", perto do limite" : ""}
+    </span>
+  );
+  return (
+    <p className="text-sm mt-3 flex flex-wrap gap-x-4 gap-y-1">
+      {novosWhatsApp != null
+        ? linha("WhatsApp novos hoje:", novosWhatsApp, LIMITE_WHATSAPP_NOVOS, ALERTA_WHATSAPP_NOVOS)
+        : null}
+      {linha("Directs hoje:", directs, LIMITE_INSTAGRAM, ALERTA_INSTAGRAM)}
+      {linha("Follows hoje:", follows, LIMITE_INSTAGRAM, ALERTA_INSTAGRAM)}
+    </p>
+  );
+}
+
+const MOTIVO_MANUAL_LABEL: Record<MotivoManual, string> = {
+  ja_chamei: "Já chamei por fora (outro celular, ligação)",
+  robo: "Era resposta automática",
+  duplicado: "Duplicado de outro lead",
+  numero_errado: "Número errado",
+  sem_canal: "Sem canal para chamar",
+};
+
+type ItemTela = {
+  leadId: string;
+  etapa?: string;
+  secao: Secao;
+  row?: LeadInboxRow;
+  motivo: MotivoSaida | null;
+  feito: boolean;
+};
+
 function SecaoFila({
   secao,
   itens,
   feitos,
   aberta,
+  aoTirar,
 }: {
   secao: Secao;
-  itens: { leadId: string; etapa?: string; row?: LeadInboxRow; feito: boolean }[];
+  itens: ItemTela[];
   feitos: number;
   aberta: boolean;
+  aoTirar: (leadId: string, motivo: MotivoSaida) => void;
 }) {
   const completa = feitos === itens.length;
   return (
@@ -178,30 +273,83 @@ function SecaoFila({
       <p className="text-xs text-muted mt-1">{SECAO_DICA[secao]}</p>
       <ul className="mt-2 space-y-1">
         {itens.map((item) => (
-          <li key={item.leadId} className="text-sm flex items-baseline gap-2">
-            <span className="w-4 shrink-0 text-muted" aria-hidden>
-              {item.feito ? "✓" : "·"}
-            </span>
-            {item.row ? (
-              <Link
-                href={`/derma-lux/leads/${item.leadId}`}
-                onClick={() => marcarLeadAbertoDoRadar(item.leadId)}
-                className={cn(
-                  "truncate underline-offset-2 hover:underline",
-                  item.feito ? "text-muted line-through" : "text-ink",
-                )}
-              >
-                {leadDisplayName(item.row.lead)}
-              </Link>
-            ) : (
-              <span className="text-muted line-through truncate">lead arquivado</span>
-            )}
-            {item.etapa && !item.feito ? (
-              <span className="text-xs text-muted shrink-0">{item.etapa}</span>
-            ) : null}
-          </li>
+          <ItemDaFila key={item.leadId} item={item} aoTirar={aoTirar} />
         ))}
       </ul>
     </details>
+  );
+}
+
+function ItemDaFila({
+  item,
+  aoTirar,
+}: {
+  item: ItemTela;
+  aoTirar: (leadId: string, motivo: MotivoSaida) => void;
+}) {
+  const router = useRouter();
+  const [salvando, startSalvar] = useTransition();
+  const [erro, setErro] = useState<string | null>(null);
+
+  function tirar(motivo: MotivoManual) {
+    setErro(null);
+    startSalvar(async () => {
+      const r = await tirarDaFila({ leadId: item.leadId, secao: item.secao, motivo });
+      if (!r.ok) {
+        setErro(r.error ?? "Não consegui tirar da fila.");
+        return;
+      }
+      aoTirar(item.leadId, motivo);
+      router.refresh();
+    });
+  }
+
+  return (
+    <li className="text-sm">
+      <div className="flex items-baseline gap-2">
+        <span className="w-4 shrink-0 text-muted" aria-hidden>
+          {item.feito ? "✓" : "·"}
+        </span>
+        {item.row ? (
+          <Link
+            href={`/derma-lux/leads/${item.leadId}`}
+            onClick={() => marcarLeadAbertoDoRadar(item.leadId)}
+            className={cn(
+              "truncate underline-offset-2 hover:underline",
+              item.feito ? "text-muted line-through" : "text-ink",
+            )}
+          >
+            {leadDisplayName(item.row.lead)}
+          </Link>
+        ) : (
+          <span className="text-muted line-through truncate">lead arquivado</span>
+        )}
+        {item.feito && item.motivo ? (
+          <span className="text-xs text-muted shrink-0">{MOTIVO_SAIDA_LABEL[item.motivo]}</span>
+        ) : item.etapa ? (
+          <span className="text-xs text-muted shrink-0">{item.etapa}</span>
+        ) : null}
+        {!item.feito && item.row ? (
+          <select
+            aria-label="Tirar da fila"
+            disabled={salvando}
+            value=""
+            onChange={(e) => {
+              const v = e.target.value as MotivoManual;
+              if (v) tirar(v);
+            }}
+            className="ml-auto shrink-0 text-xs text-muted bg-transparent border border-line px-1 py-0.5 disabled:opacity-50"
+          >
+            <option value="">{salvando ? "Salvando…" : "Tirar da fila…"}</option>
+            {MOTIVOS_MANUAIS.map((m) => (
+              <option key={m} value={m}>
+                {MOTIVO_MANUAL_LABEL[m]}
+              </option>
+            ))}
+          </select>
+        ) : null}
+      </div>
+      {erro ? <p className="text-xs text-accent font-medium ml-6">{erro}</p> : null}
+    </li>
   );
 }

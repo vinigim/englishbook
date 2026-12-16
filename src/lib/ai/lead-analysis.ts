@@ -167,6 +167,10 @@ function buildContext(input: AnalysisInput): string {
     lead.instagram_sent_at
       ? `JÁ FOI ABORDADO pelo direct do Instagram há ${daysSince(lead.instagram_sent_at)} dia(s), e não respondeu por ali. Isso não aparece na transcrição do WhatsApp porque o Instagram não sincroniza.`
       : null,
+    // Mesmo caso do Instagram: mensagem por outro celular ou ligação (0036).
+    lead.contato_fora_em
+      ? `JÁ FOI ABORDADO fora deste WhatsApp (outro celular ou ligação) há ${daysSince(lead.contato_fora_em)} dia(s). Essa conversa não aparece na transcrição.`
+      : null,
     `Origem do cadastro: ${lead.source}`,
     diasSemContato != null
       ? `Dias desde a última mensagem (qualquer lado): ${diasSemContato}`
@@ -278,6 +282,7 @@ export function contentHash(input: AnalysisInput): string {
     // Mesma lógica: só quem tem instrução do dono ganha a marca, e editá-la
     // invalida a análise vigente daquele lead.
     ...(input.lead.notes?.trim() ? [`notas=${input.lead.notes.trim()}`] : []),
+    ...(input.lead.contato_fora_em ? [`fora=${input.lead.contato_fora_em}`] : []),
     ...(input.lead.instagram_sent_at
       ? [`igenv=${input.lead.instagram_sent_at}`]
       : []),

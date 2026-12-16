@@ -7,7 +7,8 @@ import {
   temperaturaEfetiva,
 } from "./leads-shared";
 import type { Lead, LeadAnalysis, LeadRentals } from "./leads-types";
-import { instagramDoLead } from "./leads-shared";
+import { instagramDoLead, leadDisplayName } from "./leads-shared";
+import { acharDuplicados } from "@/lib/leads/duplicados";
 
 /**
  * Fila do dia: o trabalho de leads de hoje, montado às 6h (cron) e guardado em
@@ -16,7 +17,12 @@ import { instagramDoLead } from "./leads-shared";
  *
  * A ordem das seções é a ordem de trabalho combinada com o dono:
  *   1. responder quem escreveu;  2. quentes;  3. retomar contato (cadência);
- *   4. primeiros contatos (WhatsApp, depois Instagram);  5. ex-clientes.
+ *   4. primeiros contatos (WhatsApp, depois Instagram);  5. ex-clientes;
+ *   6. por último, quem "respondeu" só com robô da clínica ou com emoji.
+ *
+ * Um item que sai da fila tem a saída gravada com o motivo
+ * (`fila_do_dia_saidas`, 0036): o contador não anda para trás e o lead não
+ * volta no mesmo dia, nem numa remontagem.
  */
 
 export const SECOES = [
@@ -26,6 +32,7 @@ export const SECOES = [
   "primeiro_whatsapp",
   "primeiro_instagram",
   "reativar",
+  "automatica",
 ] as const;
 export type Secao = (typeof SECOES)[number];
 
@@ -36,6 +43,7 @@ export const SECAO_LABEL: Record<Secao, string> = {
   primeiro_whatsapp: "Primeiro contato pelo WhatsApp",
   primeiro_instagram: "Primeiro contato pelo Instagram",
   reativar: "Reativar ex-cliente",
+  automatica: "Resposta automática ou só emoji",
 };
 
 export const SECAO_DICA: Record<Secao, string> = {
@@ -46,11 +54,64 @@ export const SECAO_DICA: Record<Secao, string> = {
   primeiro_whatsapp: "Não passe de uns 20 contatos novos por dia no WhatsApp.",
   primeiro_instagram: "Pelo direct; depois toque em \"Já enviei pelo Instagram\".",
   reativar: "Alugou há mais de 30 dias e não recebeu nada nosso desde então.",
+  automatica:
+    "A última mensagem dele é robô da clínica ou só uma reação. Ninguém está esperando resposta: veja por último.",
 };
 
 /** Quantos primeiros contatos entram por dia em cada canal. */
 export const META_PRIMEIRO_WHATSAPP = 15;
 export const META_PRIMEIRO_INSTAGRAM = 10;
+
+/**
+ * Limites do dia que o dono controlava na mão: contatos novos no WhatsApp
+ * (risco do chip) e directs/follows no Instagram (bloqueio da conta). O painel
+ * avisa a partir de `ALERTA_*` e marca o limite quando chega lá.
+ */
+export const LIMITE_WHATSAPP_NOVOS = 20;
+export const ALERTA_WHATSAPP_NOVOS = 17;
+export const LIMITE_INSTAGRAM = 10;
+export const ALERTA_INSTAGRAM = 8;
+
+/** Por que um item saiu da fila (0036). */
+export const MOTIVOS_SAIDA = [
+  "mensagem_enviada",
+  "respondido",
+  "ja_chamei",
+  "robo",
+  "duplicado",
+  "numero_errado",
+  "sem_canal",
+  "fora_do_jogo",
+] as const;
+export type MotivoSaida = (typeof MOTIVOS_SAIDA)[number];
+
+export const MOTIVO_SAIDA_LABEL: Record<MotivoSaida, string> = {
+  mensagem_enviada: "mensagem enviada",
+  respondido: "respondido",
+  ja_chamei: "chamei por fora",
+  robo: "resposta automática",
+  duplicado: "duplicado",
+  numero_errado: "número errado",
+  sem_canal: "sem canal",
+  fora_do_jogo: "tirado do jogo",
+};
+
+/** Motivos que o dono escolhe no item ("Tirar da fila…"). Os outros o app deduz. */
+export const MOTIVOS_MANUAIS = [
+  "ja_chamei",
+  "robo",
+  "duplicado",
+  "numero_errado",
+  "sem_canal",
+] as const satisfies readonly MotivoSaida[];
+export type MotivoManual = (typeof MOTIVOS_MANUAIS)[number];
+
+/**
+ * Motivos que valem além do dia: quem saiu como duplicado ou sem canal não
+ * volta para a prospecção (retomar e primeiro contato) nos dias seguintes.
+ * Continua aparecendo em "Responder" se escrever.
+ */
+export const MOTIVOS_SEM_PROSPECCAO: readonly MotivoSaida[] = ["duplicado", "sem_canal"];
 
 /**
  * Cadência combinada (e seguida pela IA, que conta as mensagens na conversa):
@@ -76,9 +137,24 @@ export type FilaDoDia = {
   /** aaaa-mm-dd em São Paulo. */
   dia: string;
   gerada_em: string;
-  secoes: Record<Secao, ItemFila[]>;
+  /** Filas gravadas antes de uma seção existir não a têm: ler com `?? []`. */
+  secoes: Partial<Record<Secao, ItemFila[]>>;
   /** Locações nos próximos 7 dias: dia de olhar "Janelas da rota". */
   locacoes_7d: number;
+  /** Itens que já saíram hoje, com o motivo (0036). Vazio antes da migração. */
+  saidas?: Record<string, MotivoSaida>;
+};
+
+/** O que a fila precisa saber além dos leads, vindo do banco. */
+export type ContextoFila = {
+  /** Nossas mensagens de WhatsApp depois da última resposta, por lead. */
+  saidasPorLead?: SaidasPorLead;
+  /** Leads em "devo responder" cuja última mensagem é robô ou só emoji. */
+  semGente?: Set<string>;
+  /** Já saíram da fila hoje (remontagem não os recoloca). */
+  sairamHoje?: Set<string>;
+  /** Saíram como duplicado ou sem canal em algum dia: fora da prospecção. */
+  semProspeccao?: Set<string>;
 };
 
 export type LinhaFila = {
@@ -114,12 +190,16 @@ function fora(l: LinhaFila): boolean {
   );
 }
 
+/**
+ * Nossa saída mais recente por qualquer canal: WhatsApp sincronizado, "Já
+ * enviei pelo Instagram" e "Já chamei por fora" (0036). Comparadas como
+ * datas: o banco devolve "+00:00" e o navegador grava "Z".
+ */
 function ultimaSaida(lead: Lead): string | null {
-  const a = lead.last_outbound_at;
-  const b = lead.instagram_sent_at;
-  if (!a) return b;
-  if (!b) return a;
-  return a > b ? a : b;
+  const datas = [lead.last_outbound_at, lead.instagram_sent_at, lead.contato_fora_em ?? null]
+    .filter((d): d is string => d != null)
+    .sort((a, b) => new Date(b).getTime() - new Date(a).getTime());
+  return datas[0] ?? null;
 }
 
 /** Dia (aaaa-mm-dd) em São Paulo de um instante. */
@@ -149,8 +229,8 @@ export function contarToques(lead: Lead, saidas: string[] | undefined): Toques |
   const depois = (iso: string) => resposta === null || new Date(iso).getTime() > resposta;
 
   const instantes = (saidas ?? []).filter(depois);
-  if (lead.instagram_sent_at && depois(lead.instagram_sent_at)) {
-    instantes.push(lead.instagram_sent_at);
+  for (const manual of [lead.instagram_sent_at, lead.contato_fora_em ?? null]) {
+    if (manual && depois(manual)) instantes.push(manual);
   }
   if (instantes.length === 0) {
     const ultima = ultimaSaida(lead);
@@ -203,33 +283,84 @@ export function proximoToque(
   return { etapa, diasDoPrimeiro };
 }
 
+/**
+ * Chave de duplicado de cada lead: leads ligados pelo mesmo @, pelos mesmos 8
+ * últimos dígitos do telefone ou pelo mesmo nome (`acharDuplicados`) dividem
+ * a chave. A fila põe só o primeiro de cada grupo: a mesma clínica ou pessoa
+ * não entra duas vezes no mesmo dia.
+ */
+function chavesDeDuplicado(linhas: LinhaFila[]): Map<string, string> {
+  const grupos = acharDuplicados(
+    linhas.map((l) => ({
+      id: l.lead.id,
+      nome: leadDisplayName(l.lead),
+      instagram: instagramDoLead(l.lead),
+      telefone: l.lead.phone_e164 || null,
+    })),
+  );
+  const chave = new Map<string, string>();
+  for (const g of grupos) {
+    const raiz = g.leads[0]?.id;
+    if (!raiz) continue;
+    for (const l of g.leads) chave.set(l.id, raiz);
+  }
+  return chave;
+}
+
+/** Aceita o argumento antigo (só o Map de saídas), como antes do 0036. */
+function comoContexto(ctx: ContextoFila | SaidasPorLead | undefined): ContextoFila {
+  if (!ctx) return {};
+  return ctx instanceof Map ? { saidasPorLead: ctx } : ctx;
+}
+
 export function montarFila(
   linhas: LinhaFila[],
   locacoes7d: number,
   agora: Date = new Date(),
-  saidasPorLead: SaidasPorLead = new Map(),
+  contexto?: ContextoFila | SaidasPorLead,
 ): FilaDoDia {
+  const ctx = comoContexto(contexto);
+  const saidasPorLead = ctx.saidasPorLead ?? new Map<string, string[]>();
+  const semGente = ctx.semGente ?? new Set<string>();
+  const sairamHoje = ctx.sairamHoje ?? new Set<string>();
+  const semProspeccao = ctx.semProspeccao ?? new Set<string>();
+
   const usados = new Set<string>();
+  const vivos = linhas.filter((l) => !fora(l) && !sairamHoje.has(l.lead.id));
+
+  // Duplicados: o primeiro do grupo que entrar ocupa a vaga do grupo inteiro.
+  const dup = chavesDeDuplicado(vivos);
+  const gruposUsados = new Set<string>();
+  const livre = (l: LinhaFila) => {
+    if (usados.has(l.lead.id)) return false;
+    const g = dup.get(l.lead.id);
+    return !g || !gruposUsados.has(g);
+  };
   const pega = (l: LinhaFila) => {
     usados.add(l.lead.id);
+    const g = dup.get(l.lead.id);
+    if (g) gruposUsados.add(g);
     return { leadId: l.lead.id };
   };
-  const vivos = linhas.filter((l) => !fora(l));
   const porPrioridade = (a: LinhaFila, b: LinhaFila) =>
     priorityScore(b.lead, b.analysis) - priorityScore(a.lead, a.analysis);
+  const maisRecenteDele = (a: LinhaFila, b: LinhaFila) =>
+    String(b.lead.last_inbound_at ?? "").localeCompare(String(a.lead.last_inbound_at ?? ""));
 
   // 1. Responder: o mais recente primeiro — quem escreveu ontem ainda está
-  // com o assunto na cabeça.
-  const responder = vivos
-    .filter((l) => estadoContato(l.lead).estado === "devo_responder")
-    .sort((a, b) =>
-      String(b.lead.last_inbound_at ?? "").localeCompare(String(a.lead.last_inbound_at ?? "")),
-    )
+  // com o assunto na cabeça. Robô da clínica e emoji solto ficam para o fim
+  // (seção "automatica"): ninguém está esperando resposta ali.
+  const devoResponder = vivos.filter((l) => estadoContato(l.lead).estado === "devo_responder");
+  const responder = devoResponder
+    .filter((l) => !semGente.has(l.lead.id))
+    .filter(livre)
+    .sort(maisRecenteDele)
     .map(pega);
 
   // 2. Quentes que não estão em "responder".
   const quentes = vivos
-    .filter((l) => !usados.has(l.lead.id))
+    .filter(livre)
+    .filter((l) => !semGente.has(l.lead.id))
     .filter((l) => {
       const t = temperaturaEfetiva(l.lead, l.analysis);
       return t === "quente" || t === "quente_confirmado";
@@ -239,12 +370,11 @@ export function montarFila(
 
   // 3. Retomar: a última palavra foi nossa, ele nunca respondeu depois, e já
   // venceu a próxima mensagem da cadência. A etapa sai do número de toques
-  // sem resposta, não dos dias: antes, quem recebeu uma mensagem há 20 dias
-  // aparecia como "despedida", e quem recebeu a despedida voltava em 4 dias
-  // como "2ª mensagem". Depois do 4º toque o lead sai daqui. Cliente ativo
-  // fica de fora (a conversa dele não é prospecção).
+  // sem resposta, não dos dias. Depois do 4º toque o lead sai daqui. Cliente
+  // ativo fica de fora (a conversa dele não é prospecção).
   const retomar = vivos
-    .filter((l) => !usados.has(l.lead.id))
+    .filter(livre)
+    .filter((l) => !semProspeccao.has(l.lead.id))
     .filter((l) => situacaoEfetiva(l.lead, l.rentals) !== "cliente")
     .filter((l) => {
       const e = estadoContato(l.lead);
@@ -253,37 +383,48 @@ export function montarFila(
     .map((l) => ({ l, prox: proximoToque(l.lead, saidasPorLead.get(l.lead.id), agora) }))
     .filter((x): x is { l: LinhaFila; prox: NonNullable<typeof x.prox> } => x.prox !== null)
     .sort((a, b) => b.prox.diasDoPrimeiro - a.prox.diasDoPrimeiro)
+    .filter(({ l }) => livre(l))
     .map(({ l, prox }) => ({ ...pega(l), etapa: prox.etapa }));
 
   // 4. Primeiros contatos: os de maior prioridade, até a meta do dia. Quem já
-  // alugou fica de fora mesmo sem mensagem registrada (a conversa pode ter
-  // sido por ligação ou num WhatsApp não sincronizado): regra do dono, cliente
-  // que já locou não recebe mensagem de apresentação. Ex-cliente volta pela
-  // seção "Reativar ex-cliente", com o texto de quem já conhece a Lux.
+  // alugou fica de fora mesmo sem mensagem registrada (regra do dono: cliente
+  // que já locou não recebe mensagem de apresentação). Quem não tem canal
+  // válido (sem WhatsApp confirmado e sem @) não entra: não é chamável.
   const nunca = vivos
-    .filter((l) => !usados.has(l.lead.id))
+    .filter((l) => !semProspeccao.has(l.lead.id))
     .filter((l) => estadoContato(l.lead).estado === "nunca_abordado")
     .filter((l) => !l.rentals?.ultima)
     .sort(porPrioridade);
-  const primeiroWhatsapp = nunca
-    .filter((l) => temWhatsApp(l.lead) === true)
-    .slice(0, META_PRIMEIRO_WHATSAPP)
-    .map(pega);
-  const primeiroInstagram = nunca
-    .filter(
-      (l) =>
-        !usados.has(l.lead.id) &&
-        temWhatsApp(l.lead) === false &&
-        instagramDoLead(l.lead) &&
-        !l.lead.instagram_sent_at,
-    )
-    .slice(0, META_PRIMEIRO_INSTAGRAM)
-    .map(pega);
+  const primeiroWhatsapp: ItemFila[] = [];
+  for (const l of nunca) {
+    if (primeiroWhatsapp.length >= META_PRIMEIRO_WHATSAPP) break;
+    if (temWhatsApp(l.lead) === true && livre(l)) primeiroWhatsapp.push(pega(l));
+  }
+  const primeiroInstagram: ItemFila[] = [];
+  for (const l of nunca) {
+    if (primeiroInstagram.length >= META_PRIMEIRO_INSTAGRAM) break;
+    if (
+      temWhatsApp(l.lead) === false &&
+      instagramDoLead(l.lead) &&
+      !l.lead.instagram_sent_at &&
+      livre(l)
+    ) {
+      primeiroInstagram.push(pega(l));
+    }
+  }
 
   // 5. Ex-clientes (regra da fila "Reativar ex-cliente").
   const reativar = vivos
-    .filter((l) => !usados.has(l.lead.id) && paraReativar(l.lead, l.rentals, agora))
+    .filter((l) => livre(l) && paraReativar(l.lead, l.rentals, agora))
     .sort((a, b) => (b.rentals?.total_brl ?? 0) - (a.rentals?.total_brl ?? 0))
+    .filter(livre)
+    .map(pega);
+
+  // 6. Robô ou emoji: no fim, para conferir quando sobrar tempo.
+  const automatica = devoResponder
+    .filter((l) => semGente.has(l.lead.id))
+    .filter(livre)
+    .sort(maisRecenteDele)
     .map(pega);
 
   return {
@@ -296,38 +437,51 @@ export function montarFila(
       primeiro_whatsapp: primeiroWhatsapp,
       primeiro_instagram: primeiroInstagram,
       reativar,
+      automatica,
     },
     locacoes_7d: locacoes7d,
   };
 }
 
 /**
- * Este item já foi feito hoje? Só por fato registrado, como em "De quem é a
- * bola": mensagem nossa (WhatsApp sincronizado ou "Já enviei pelo Instagram")
- * depois da montagem da fila, ou o dono tirou o lead do jogo (descartado,
- * frio confirmado, arquivado).
+ * Este item já foi feito hoje, e por quê? Só por fato registrado: mensagem
+ * nossa (WhatsApp sincronizado, "Já enviei pelo Instagram", "Já chamei por
+ * fora") depois da montagem da fila, a resposta dada, ou o lead tirado do
+ * jogo (descartado, frio confirmado, arquivado).
+ *
+ * É a dedução da tela. Assim que ela acontece, a tela grava a saída
+ * (`fila_do_dia_saidas`), e dali em diante vale a gravação: se o lead voltar
+ * a "devo responder" ou sair de "frio confirmado", o item continua feito.
  */
+export function motivoFeito(
+  linha: LinhaFila | undefined,
+  secao: Secao,
+  geradaEm: string,
+): MotivoSaida | null {
+  if (!linha) return "fora_do_jogo"; // arquivado ou juntado a outro desde a montagem
+  if (fora(linha)) return "fora_do_jogo";
+  const saida = ultimaSaida(linha.lead);
+  if (saida && new Date(saida).getTime() > new Date(geradaEm).getTime()) {
+    const porFora = linha.lead.contato_fora_em;
+    return porFora && porFora === saida ? "ja_chamei" : "mensagem_enviada";
+  }
+  if (secao === "responder" || secao === "automatica") {
+    return estadoContato(linha.lead).estado !== "devo_responder" ? "respondido" : null;
+  }
+  return null;
+}
+
 export function itemFeito(
   linha: LinhaFila | undefined,
   secao: Secao,
   geradaEm: string,
 ): boolean {
-  if (!linha) return true; // arquivado ou apagado desde a montagem
-  if (fora(linha)) return true;
-  // Como datas, e não como texto: o banco devolve "+00:00" e a fila guarda
-  // "Z"; comparar as strings só funcionava por coincidência de formato.
-  const saida = ultimaSaida(linha.lead);
-  if (saida && new Date(saida).getTime() > new Date(geradaEm).getTime()) return true;
-  if (secao === "responder") {
-    return estadoContato(linha.lead).estado !== "devo_responder";
-  }
-  return false;
+  return motivoFeito(linha, secao, geradaEm) !== null;
 }
 
 /**
  * Directs de Instagram marcados como enviados hoje ("Já enviei pelo
- * Instagram"), em qualquer lead, dentro ou fora da fila. É o que dá para
- * contar contra o limite diário da conta: os follows não passam pelo painel.
+ * Instagram"), em qualquer lead, dentro ou fora da fila.
  */
 export function directsHoje(
   leads: Pick<Lead, "instagram_sent_at">[],
@@ -338,9 +492,52 @@ export function directsHoje(
     .length;
 }
 
+/** Follows marcados hoje ("Segui no Instagram", 0036), em qualquer lead. */
+export function followsHoje(
+  leads: Pick<Lead, "instagram_seguido_em">[],
+  agora: Date = new Date(),
+): number {
+  const hoje = hojeSP(agora);
+  return leads.filter(
+    (l) => l.instagram_seguido_em && hojeSP(new Date(l.instagram_seguido_em)) === hoje,
+  ).length;
+}
+
+export type NuncaAbordados = {
+  total: number;
+  /** O WhatsApp confirmou a conta (ou já houve conversa) e o número não está marcado errado. */
+  comWhatsApp: number;
+  /** Sem WhatsApp, mas com @ do Instagram. */
+  soInstagram: number;
+  /** Número ainda não verificado no WhatsApp e sem @: pode virar chamável. */
+  naoVerificados: number;
+  /** Sem WhatsApp e sem @: não é chamável. */
+  semCanal: number;
+};
+
+/**
+ * Quantos leads nunca abordados restam, por canal. Mesma regra da fila:
+ * fora do jogo e quem já alugou não contam.
+ */
+export function contarNuncaAbordados(linhas: LinhaFila[]): NuncaAbordados {
+  const r: NuncaAbordados = { total: 0, comWhatsApp: 0, soInstagram: 0, naoVerificados: 0, semCanal: 0 };
+  for (const l of linhas) {
+    if (fora(l) || l.rentals?.ultima) continue;
+    if (estadoContato(l.lead).estado !== "nunca_abordado") continue;
+    r.total += 1;
+    const wa = temWhatsApp(l.lead);
+    const ig = instagramDoLead(l.lead) && !l.lead.instagram_nao_encontrado_em;
+    if (wa === true) r.comWhatsApp += 1;
+    else if (ig) r.soInstagram += 1;
+    else if (wa === null) r.naoVerificados += 1;
+    else r.semCanal += 1;
+  }
+  return r;
+}
+
 /** Texto curto do resumo, para o aviso das 6h. */
 export function resumoTexto(fila: FilaDoDia): string {
-  const n = (s: Secao) => fila.secoes[s].length;
+  const n = (s: Secao) => fila.secoes[s]?.length ?? 0;
   const partes = [
     `responder ${n("responder")}`,
     `quentes ${n("quentes")}`,
@@ -348,6 +545,7 @@ export function resumoTexto(fila: FilaDoDia): string {
     `primeiro contato ${n("primeiro_whatsapp")} WhatsApp + ${n("primeiro_instagram")} Instagram`,
   ];
   if (n("reativar")) partes.push(`ex-clientes ${n("reativar")}`);
+  if (n("automatica")) partes.push(`robô ou emoji ${n("automatica")}`);
   if (fila.locacoes_7d) partes.push(`${fila.locacoes_7d} locação(ões) em 7 dias: ver Janelas da rota`);
   return `Fila do dia ${fila.dia.split("-").reverse().join("/")}: ${partes.join(" · ")}.`;
 }
