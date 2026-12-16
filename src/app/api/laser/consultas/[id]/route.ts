@@ -2,25 +2,39 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { lerConsulta } from "@/lib/laser/consultas";
-import { realizadoSchema } from "@/lib/laser/schema";
+import { entradaSchema, realizadoSchema } from "@/lib/laser/schema";
+import { INDICACOES, REGIOES, normalizarEntrada } from "@/lib/laser/tipos";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * Atualiza uma consulta já feita: a locação ligada e/ou os parâmetros que o
- * médico de fato usou. Não chama a IA.
+ * Atualiza uma consulta já feita: a locação ligada, os parâmetros que o
+ * médico de fato usou e/ou a região e a indicação do caso. Não chama a IA e
+ * não cria linha nova.
  *
  * Campo ausente no corpo = não mexe; `null` = apaga.
+ *
+ * Região e indicação corrigem o registro (ex.: ficou "Face total" porque o
+ * formulário abre com ela). A recomendação gravada continua a mesma, e o
+ * content_hash também: ele descreve o caso que a IA respondeu, então um caso
+ * igual ao original ainda pode reaproveitar essa resposta.
  */
 const bodySchema = z
   .object({
     rentalId: z.string().uuid().nullable().optional(),
     realizado: realizadoSchema.nullable().optional(),
+    indicacao: z.enum(INDICACOES, { message: "Indicação inválida." }).optional(),
+    regiao: z.enum(REGIOES, { message: "Região inválida." }).optional(),
   })
-  .refine((b) => b.rentalId !== undefined || b.realizado !== undefined, {
-    message: "Nada para atualizar.",
-  });
+  .refine(
+    (b) =>
+      b.rentalId !== undefined ||
+      b.realizado !== undefined ||
+      b.indicacao !== undefined ||
+      b.regiao !== undefined,
+    { message: "Nada para atualizar." },
+  );
 
 export async function PATCH(
   request: NextRequest,
@@ -59,6 +73,31 @@ export async function PATCH(
     mudancas.parametros_realizados = parsed.data.realizado
       ? { ...parsed.data.realizado, registradoEm: new Date().toISOString() }
       : null;
+  }
+
+  const { indicacao, regiao } = parsed.data;
+  if (indicacao !== undefined || regiao !== undefined) {
+    const atual = await supabase.from("laser_consultas").select("entrada").eq("id", id).maybeSingle();
+    if (atual.error) {
+      console.error("[laser-consulta] falha ao ler a entrada", atual.error.message);
+      return NextResponse.json({ error: "db_error" }, { status: 500 });
+    }
+    if (!atual.data) {
+      return NextResponse.json({ error: "not_found" }, { status: 404 });
+    }
+    const entrada = entradaSchema.safeParse(atual.data.entrada);
+    if (!entrada.success) {
+      return NextResponse.json(
+        { error: "invalid_entry", message: "O caso gravado não abre; não dá para editar." },
+        { status: 422 },
+      );
+    }
+    // Normalizar zera o que deixou de valer (ex.: grau de outra escala).
+    mudancas.entrada = normalizarEntrada({
+      ...entrada.data,
+      ...(indicacao !== undefined ? { indicacao } : {}),
+      ...(regiao !== undefined ? { regiao } : {}),
+    });
   }
 
   // Pelo cliente do usuário: a RLS (lux_staff) decide se ele pode editar.
