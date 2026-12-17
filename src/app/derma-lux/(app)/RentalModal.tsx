@@ -13,6 +13,7 @@ import {
   type FreteAnterior,
 } from "../shared";
 import { saveRental } from "../actions";
+import { BLOCOS_CO2, blocoParaDuracao } from "@/lib/leads/tabela-precos";
 
 export type RentalPrefill = {
   date?: string;
@@ -478,6 +479,16 @@ export function RentalModal({
             </Field>
           </div>
 
+          <TabelaDePrecos
+            duracaoMin={
+              form.start_time && form.end_time
+                ? minutes(form.end_time) - minutes(form.start_time)
+                : 0
+            }
+            valorAtual={priceNumber}
+            onUsar={(v) => set("price", v)}
+          />
+
           {fretes.cliente.length > 0 || fretes.naCidade.length > 0 ? (
             <div className="border border-dashed border-line bg-line/25 px-3 py-2.5 text-sm space-y-2">
               <p className="font-medium">🚚 Fretes anteriores</p>
@@ -628,6 +639,70 @@ export function RentalModal({
 }
 
 /** Os 3 fretes mais recentes de um cliente ou cidade, com botão para reaproveitar. */
+/**
+ * Tabela de preços por bloco de horas, a mesma que a IA manda aos leads,
+ * com o bloco que cobre o horário do aluguel em destaque.
+ */
+function TabelaDePrecos({
+  duracaoMin,
+  valorAtual,
+  onUsar,
+}: {
+  duracaoMin: number;
+  valorAtual: number | null;
+  onUsar: (valor: string) => void;
+}) {
+  const sugerido = blocoParaDuracao(duracaoMin);
+  const h = Math.floor(duracaoMin / 60);
+  const m = duracaoMin % 60;
+  const duracao =
+    duracaoMin > 0 ? `${h}h${m ? String(m).padStart(2, "0") : ""}` : null;
+  return (
+    <div className="border border-dashed border-line bg-line/25 px-3 py-2.5 text-sm space-y-1.5">
+      <p className="font-medium">
+        💰 Tabela de preços
+        {duracao ? (
+          <span className="font-normal text-muted">
+            {" "}
+            · este aluguel tem {duracao}
+            {sugerido ? "" : ", acima do maior bloco"}
+          </span>
+        ) : null}
+      </p>
+      <ul className="space-y-0.5">
+        {BLOCOS_CO2.map((b) => {
+          const destaque = sugerido?.horas === b.horas;
+          const emUso = valorAtual === b.valor;
+          return (
+            <li
+              key={b.horas}
+              className={`flex items-center justify-between gap-2 ${
+                destaque ? "font-medium text-ink" : "text-muted"
+              }`}
+            >
+              <span>
+                {destaque ? "▸ " : ""}Até {b.horas} horas · {fmtBRL(b.valor)}
+                {b.obs ? <span className="text-xs"> {b.obs}</span> : null}
+              </span>
+              {emUso ? (
+                <span className="text-xs text-muted whitespace-nowrap">em uso</span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onUsar(b.valor.toFixed(2).replace(".", ","))}
+                  className="text-accent underline whitespace-nowrap"
+                >
+                  Usar
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 function ListaFretes({
   titulo,
   itens,
