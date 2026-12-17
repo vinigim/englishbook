@@ -282,8 +282,48 @@ export async function ingestMessages(
   }
 
   await registrarRespostasDeJanela(admin, grupos.values(), idPorChave);
+  await soltarMarcaDeResposta(admin, grupos.values(), existentes, idPorChave);
 
   return resultado;
+}
+
+/**
+ * A marca do dono em `resposta_manual` ("é robô", "é gente", "nunca
+ * respondeu") corrige a leitura da ÚLTIMA mensagem dele. Quando chega uma
+ * mensagem nova dele, a marca fica velha: a "humana" posta sobre a resposta da
+ * secretária escondia o robô de encerramento que veio depois, e a "automática"
+ * posta sobre um robô escondia a pessoa que respondeu em seguida. Mensagem
+ * nova recebida solta a marca, e a regra volta a decidir até o dono marcar de
+ * novo.
+ *
+ * Só conta mensagem mais nova que a última que já tínhamos: reprocessar o
+ * histórico (backfill) não mexe em marca nenhuma.
+ */
+async function soltarMarcaDeResposta(
+  admin: SupabaseClient,
+  grupos: Iterable<GrupoDeMensagens>,
+  existentes: Map<string, ExistingLead>,
+  idPorChave: Map<string, string>,
+): Promise<void> {
+  const ids: string[] = [];
+  for (const g of grupos) {
+    if (!g.ultimaEntrada) continue;
+    const prev = existentes.get(g.phoneKey);
+    if (!prev) continue;
+    const antes = prev.last_inbound_at ? new Date(prev.last_inbound_at).getTime() : null;
+    if (antes != null && new Date(g.ultimaEntrada).getTime() <= antes) continue;
+    const id = idPorChave.get(g.phoneKey);
+    if (id) ids.push(id);
+  }
+  if (ids.length === 0) return;
+
+  const { error } = await admin
+    .from("wa_leads")
+    .update({ resposta_manual: null })
+    .in("id", ids)
+    .not("resposta_manual", "is", null);
+  // Sem a 0029 a coluna não existe; não é motivo para perder a mensagem.
+  if (error) console.error("[ingest] soltar marca de resposta:", error.message);
 }
 
 /**
