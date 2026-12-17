@@ -45,3 +45,34 @@ export function precosForaDaTabela(rascunho: string): string[] {
     (v) => !VALORES_DA_TABELA.has(v),
   );
 }
+
+export type BlocoDeHoras = {
+  horas: number;
+  valor: number;
+  /** Texto que segue o valor na tabela, como "(preço promocional)". */
+  obs: string;
+};
+
+const LINHA_BLOCO = /⏳\s*(\d+)\s*horas?\s*-\s*R\$\s*([\d.]+,\d{2})\s*(.*)/;
+
+/**
+ * Os blocos de horas lidos da própria TABELA_CO2, para a tela de locação
+ * mostrar os mesmos valores que a IA cita, sem uma segunda tabela para manter.
+ */
+export const BLOCOS_CO2: BlocoDeHoras[] = TABELA_CO2.split("\n").flatMap((l) => {
+  const m = LINHA_BLOCO.exec(l);
+  if (!m) return [];
+  return [
+    {
+      horas: Number(m[1]),
+      valor: Number(m[2].replace(/\./g, "").replace(",", ".")),
+      obs: m[3].trim(),
+    },
+  ];
+});
+
+/** Menor bloco que cobre a duração, ou null se passar do maior. */
+export function blocoParaDuracao(minutos: number): BlocoDeHoras | null {
+  if (!(minutos > 0)) return null;
+  return BLOCOS_CO2.find((b) => b.horas * 60 >= minutos) ?? null;
+}
