@@ -81,6 +81,10 @@ function toBlock(b: RawBlock): Block {
   };
 }
 
+function tabelaNaoExiste(e: { code?: string; message: string }): boolean {
+  return e.code === "42P01" || e.code === "PGRST205" || /does not exist|could not find the table/i.test(e.message);
+}
+
 export async function getDermaLuxData(): Promise<{
   equipment: Equipment[];
   rentals: Rental[];
@@ -92,6 +96,16 @@ export async function getDermaLuxData(): Promise<{
     supabase.from("rentals").select("*"),
     supabase.from("blocks").select("*"),
   ]);
+
+  // Erro de leitura não pode virar agenda vazia: com `data: null` a tela
+  // mostrava 0 aluguéis e nada a receber como se fosse verdade. Melhor a tela
+  // de erro, com "Tentar de novo". A única falha tolerada é a tabela blocks
+  // ainda não existir (migração antiga não rodada).
+  if (eqRes.error) throw new Error(`Não consegui ler os equipamentos: ${eqRes.error.message}`);
+  if (rtRes.error) throw new Error(`Não consegui ler os aluguéis: ${rtRes.error.message}`);
+  if (blRes.error && !tabelaNaoExiste(blRes.error)) {
+    throw new Error(`Não consegui ler os fechamentos de agenda: ${blRes.error.message}`);
+  }
 
   const equipment = (eqRes.data ?? []) as Equipment[];
   const rentals = ((rtRes.data ?? []) as RawRental[]).map(toRental);
@@ -108,8 +122,6 @@ export async function getDermaLuxData(): Promise<{
     const m = r.city ? resolverCidade(r.city, null) : null;
     if (base && m) r.distance_km = Math.round(distanciaKm(base, m));
   }
-  // Se a tabela blocks ainda não existir (migração não rodada), blRes.data vem
-  // null e caímos em [] sem quebrar a página.
   const blocks = ((blRes.data ?? []) as RawBlock[]).map(toBlock);
   return { equipment, rentals, blocks };
 }

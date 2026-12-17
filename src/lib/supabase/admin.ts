@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { SUPABASE_URL } from "./config";
+import { fetchQueAguentaRelogio } from "./fetch-relogio";
 
 /**
  * Erro de configuração, separado dos erros de banco.
@@ -40,6 +41,7 @@ export function createAdminClient() {
 
   return createClient(SUPABASE_URL, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: fetchQueAguentaRelogio },
   });
 }
 
