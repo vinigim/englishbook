@@ -31,7 +31,7 @@ import {
 import type { LeadInboxRow } from "../../leads-types";
 import { BuscaInstagramLote } from "./BuscaInstagramLote";
 import { FilaDoDia } from "./FilaDoDia";
-import type { FilaDoDia as FilaDoDiaTipo } from "../../fila-do-dia";
+import type { FilaDoDia as FilaDoDiaTipo, LimitesHoje } from "../../fila-do-dia";
 import {
   guardarFiltrosDoRadar,
   marcarLeadAbertoDoRadar,
@@ -352,11 +352,11 @@ function ultimaMensagemMs(row: LeadInboxRow): number | null {
 export function InboxClient({
   rows,
   fila,
-  novosWhatsApp,
+  limites,
 }: {
   rows: LeadInboxRow[];
   fila: FilaDoDiaTipo | null;
-  novosWhatsApp?: number;
+  limites?: LimitesHoje;
 }) {
   // Os filtros moram na URL. Antes moravam só no estado do componente, e abrir
   // um lead e voltar zerava tudo — o dono refazia a mesma filtragem a cada
@@ -682,7 +682,7 @@ export function InboxClient({
 
   return (
     <div>
-      <FilaDoDia fila={fila} rows={rows} novosWhatsApp={novosWhatsApp} />
+      <FilaDoDia fila={fila} rows={rows} limites={limites} />
       <div ref={barra} className="mb-4 space-y-2">
         {/*
           No celular os chips rolam na horizontal em vez de quebrar em três

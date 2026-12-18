@@ -18,6 +18,7 @@ import {
   MOTIVOS_MANUAIS,
   MOTIVOS_SAIDA,
   SECOES,
+  TIPOS_LIMITE,
 } from "./fila-do-dia";
 import { getWhatsAppProvider } from "@/lib/whatsapp";
 import {
@@ -1190,6 +1191,43 @@ export async function marcarSeguidoInstagram(id: string, seguido: boolean): Prom
   if (error) return { ok: false, error: erroDaSaida(error.message) };
 
   revalidateLead(id);
+  return { ok: true };
+}
+
+/**
+ * Directs, follows e contatos novos de WhatsApp feitos fora do app (0037):
+ * `+1` grava uma unidade no dia de hoje; `-1` apaga a mais recente do mesmo
+ * tipo, hoje. Não mexe em lead nenhum: é só a conta dos limites do dia.
+ */
+export async function registrarForaDoApp(tipo: string, delta: 1 | -1): Promise<ActionResult> {
+  const supabase = await requireSupabase();
+  if (!supabase) return { ok: false, error: "Sessão expirada. Entre novamente." };
+  if (!(TIPOS_LIMITE as readonly string[]).includes(tipo)) return { ok: false, error: "Tipo inválido." };
+  if (delta !== 1 && delta !== -1) return { ok: false, error: "Valor inválido." };
+
+  const dia = hojeSP();
+  const semMigracao = (m: string) =>
+    /limites_dia_registros/.test(m) ? "Falta rodar a migração 0037 no Supabase." : m;
+
+  if (delta === 1) {
+    const { error } = await supabase.from("limites_dia_registros").insert({ dia, tipo });
+    if (error) return { ok: false, error: semMigracao(error.message) };
+  } else {
+    const { data, error } = await supabase
+      .from("limites_dia_registros")
+      .select("id")
+      .eq("dia", dia)
+      .eq("tipo", tipo)
+      .order("criado_em", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) return { ok: false, error: semMigracao(error.message) };
+    if (!data) return { ok: false, error: "Não há registro feito fora do app para desfazer hoje." };
+    const { error: e } = await supabase.from("limites_dia_registros").delete().eq("id", data.id);
+    if (e) return { ok: false, error: e.message };
+  }
+
+  revalidatePath("/derma-lux/leads");
   return { ok: true };
 }
 
