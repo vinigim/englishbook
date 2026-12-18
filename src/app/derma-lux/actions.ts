@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import type { HistoricoLocacao } from "./types";
 
 export type ActionResult = { ok: boolean; error?: string };
 
@@ -146,6 +147,36 @@ export async function deleteRental(id: string): Promise<ActionResult> {
   if (error) return { ok: false, error: error.message };
   revalidateAll();
   return { ok: true };
+}
+
+/**
+ * O histórico de uma locação (0038), do mais recente ao mais antigo. Lista
+ * vazia quando não houve alteração desde a migração, ou quando ela não rodou:
+ * o modal mostra o aviso e segue funcionando.
+ */
+export async function getHistoricoLocacao(
+  id: string,
+): Promise<{ ok: boolean; itens: HistoricoLocacao[]; error?: string }> {
+  const supabase = await requireSupabase();
+  if (!supabase) return { ok: false, itens: [], error: "Sessão expirada. Entre novamente." };
+  if (!z.string().uuid().safeParse(id).success) return { ok: false, itens: [], error: "ID inválido." };
+
+  const { data, error } = await supabase
+    .from("rentals_historico")
+    .select("id, rental_id, acao, alterado_em, alterado_por_email, campos, antes, depois")
+    .eq("rental_id", id)
+    .order("alterado_em", { ascending: false })
+    .limit(50);
+  if (error) {
+    return {
+      ok: false,
+      itens: [],
+      error: /rentals_historico/.test(error.message)
+        ? "Falta rodar a migração 0038 no Supabase."
+        : error.message,
+    };
+  }
+  return { ok: true, itens: (data ?? []) as HistoricoLocacao[] };
 }
 
 // ============================================================================

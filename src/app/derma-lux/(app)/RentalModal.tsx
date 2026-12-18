@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { Equipment, Rental } from "../types";
+import type { Equipment, HistoricoLocacao, Rental } from "../types";
 import {
   checkConflict,
   minutes,
@@ -12,7 +12,7 @@ import {
   historicoFrete,
   type FreteAnterior,
 } from "../shared";
-import { saveRental } from "../actions";
+import { getHistoricoLocacao, saveRental } from "../actions";
 import { BLOCOS_CO2, blocoParaDuracao } from "@/lib/leads/tabela-precos";
 
 export type RentalPrefill = {
@@ -609,6 +609,10 @@ export function RentalModal({
             </p>
           ) : null}
 
+          {initial?.id && open ? (
+            <HistoricoDaLocacao rentalId={initial.id} equipment={equipment} />
+          ) : null}
+
           {error ? (
             <p className="text-sm text-accent font-medium">{error}</p>
           ) : null}
@@ -635,6 +639,141 @@ export function RentalModal({
         </form>
       </div>
     </div>
+  );
+}
+
+/** Nome de cada campo de `rentals` no histórico, na ordem em que aparece. */
+const CAMPOS_HISTORICO: Record<string, string> = {
+  price: "Valor do aluguel",
+  date: "Data",
+  start_time: "Início",
+  end_time: "Término",
+  freight_price: "Frete",
+  technique_price: "Valor da técnica",
+  specialized_technique: "Técnica especializada",
+  freddo: "Freddo",
+  freddo_price: "Valor do Freddo",
+  client: "Cliente",
+  equip_id: "Equipamento",
+  address: "Endereço",
+  phone: "Telefone",
+  specialty: "Especialidade",
+  tips_used: "Ponteiras",
+  sterilized: "Esterilizado",
+  notes: "Observações",
+  wa_lead_id: "Lead do Radar",
+};
+
+const CAMPOS_VALOR = new Set(["price", "freight_price", "technique_price", "freddo_price"]);
+
+function valorHistorico(campo: string, v: unknown, equipment: Equipment[]): string {
+  if (v === null || v === undefined || v === "") return "vazio";
+  if (CAMPOS_VALOR.has(campo)) {
+    const n = typeof v === "number" ? v : Number(v);
+    return Number.isFinite(n) ? fmtBRL(n) : String(v);
+  }
+  if (campo === "start_time" || campo === "end_time") return String(v).slice(0, 5);
+  if (campo === "date") return fmtDataCurta(String(v));
+  if (typeof v === "boolean") return v ? "sim" : "não";
+  if (campo === "equip_id") return equipment.find((e) => e.id === v)?.name ?? "outro equipamento";
+  if (campo === "wa_lead_id") return "vinculado";
+  return String(v);
+}
+
+function quandoHistorico(iso: string): string {
+  return new Date(iso).toLocaleString("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+/**
+ * Quem mudou o quê, e quando, nesta locação (0038). Cada alteração mostra o
+ * valor de antes e o de depois. O que foi alterado antes da migração não tem
+ * registro, e o aviso diz isso em vez de sugerir que nada mudou.
+ */
+function HistoricoDaLocacao({
+  rentalId,
+  equipment,
+}: {
+  rentalId: string;
+  equipment: Equipment[];
+}) {
+  const [itens, setItens] = useState<HistoricoLocacao[] | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+
+  useEffect(() => {
+    let vivo = true;
+    setItens(null);
+    setErro(null);
+    getHistoricoLocacao(rentalId).then((r) => {
+      if (!vivo) return;
+      if (!r.ok) setErro(r.error ?? "Não consegui carregar o histórico.");
+      setItens(r.itens);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [rentalId]);
+
+  const ordem = Object.keys(CAMPOS_HISTORICO);
+
+  return (
+    <details className="border border-line p-3 text-sm">
+      <summary className="cursor-pointer font-medium text-ink">
+        Histórico de alterações{itens && itens.length ? ` (${itens.length})` : ""}
+      </summary>
+      <div className="mt-2 space-y-2">
+        {itens === null && !erro ? <p className="text-muted">Carregando…</p> : null}
+        {erro ? <p className="text-accent">{erro}</p> : null}
+        {itens && itens.length === 0 && !erro ? (
+          <p className="text-muted">
+            Nenhuma alteração registrada. O histórico começou a ser gravado com a
+            migração 0038; o que mudou antes dela não ficou registrado.
+          </p>
+        ) : null}
+        {(itens ?? []).map((h) => {
+          const quem = h.alterado_por_email ?? "sistema (fora do app)";
+          const campos = [...h.campos]
+            .filter((c) => c in CAMPOS_HISTORICO)
+            .sort((a, b) => ordem.indexOf(a) - ordem.indexOf(b));
+          return (
+            <div key={h.id}>
+              <p className="text-xs text-muted">
+                {quandoHistorico(h.alterado_em)} · {quem}
+              </p>
+              {h.acao === "criada" ? (
+                <p className="text-ink">
+                  Criada:{" "}
+                  {valorHistorico("price", h.depois?.price, equipment)},{" "}
+                  {valorHistorico("start_time", h.depois?.start_time, equipment)}–
+                  {valorHistorico("end_time", h.depois?.end_time, equipment)} em{" "}
+                  {valorHistorico("date", h.depois?.date, equipment)}
+                </p>
+              ) : h.acao === "excluida" ? (
+                <p className="text-ink">Excluída</p>
+              ) : (
+                <ul className="text-ink">
+                  {campos.map((c) => (
+                    <li key={c}>
+                      {CAMPOS_HISTORICO[c]}:{" "}
+                      <span className="text-muted line-through">
+                        {valorHistorico(c, h.antes?.[c], equipment)}
+                      </span>{" "}
+                      → {valorHistorico(c, h.depois?.[c], equipment)}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </details>
   );
 }
 
