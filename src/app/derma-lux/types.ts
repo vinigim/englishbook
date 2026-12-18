@@ -50,3 +50,16 @@ export type Block = {
   reason: BlockReason;
   note: string | null;
 };
+
+/** Uma linha do histórico de uma locação (0038), gravada por gatilho no banco. */
+export type HistoricoLocacao = {
+  id: number;
+  rental_id: string;
+  acao: "criada" | "alterada" | "excluida";
+  alterado_em: string;
+  alterado_por_email: string | null;
+  /** Na alteração, os campos que mudaram; `antes` e `depois` trazem só eles. */
+  campos: string[];
+  antes: Record<string, unknown> | null;
+  depois: Record<string, unknown> | null;
+};
