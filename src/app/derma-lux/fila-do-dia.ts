@@ -72,6 +72,22 @@ export const ALERTA_WHATSAPP_NOVOS = 17;
 export const LIMITE_INSTAGRAM = 10;
 export const ALERTA_INSTAGRAM = 8;
 
+/** Tipos de contato que contam nos limites do dia (0037). */
+export const TIPOS_LIMITE = ["direct", "follow", "whatsapp_novo"] as const;
+export type TipoLimite = (typeof TIPOS_LIMITE)[number];
+
+/**
+ * Um contador do dia em duas partes: o que o app viu (marcas e mensagens
+ * sincronizadas) e o que o dono registrou como feito fora do app (0037).
+ * `fora` é null quando a migração 0037 ainda não rodou.
+ */
+export type ContagemLimite = { app: number; fora: number | null };
+export type LimitesHoje = Record<TipoLimite, ContagemLimite>;
+
+export function totalLimite(c: ContagemLimite): number {
+  return c.app + (c.fora ?? 0);
+}
+
 /** Por que um item saiu da fila (0036). */
 export const MOTIVOS_SAIDA = [
   "mensagem_enviada",
@@ -477,30 +493,6 @@ export function itemFeito(
   geradaEm: string,
 ): boolean {
   return motivoFeito(linha, secao, geradaEm) !== null;
-}
-
-/**
- * Directs de Instagram marcados como enviados hoje ("Já enviei pelo
- * Instagram"), em qualquer lead, dentro ou fora da fila.
- */
-export function directsHoje(
-  leads: Pick<Lead, "instagram_sent_at">[],
-  agora: Date = new Date(),
-): number {
-  const hoje = hojeSP(agora);
-  return leads.filter((l) => l.instagram_sent_at && hojeSP(new Date(l.instagram_sent_at)) === hoje)
-    .length;
-}
-
-/** Follows marcados hoje ("Segui no Instagram", 0036), em qualquer lead. */
-export function followsHoje(
-  leads: Pick<Lead, "instagram_seguido_em">[],
-  agora: Date = new Date(),
-): number {
-  const hoje = hojeSP(agora);
-  return leads.filter(
-    (l) => l.instagram_seguido_em && hojeSP(new Date(l.instagram_seguido_em)) === hoje,
-  ).length;
 }
 
 export type NuncaAbordados = {

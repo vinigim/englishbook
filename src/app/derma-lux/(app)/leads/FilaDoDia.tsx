@@ -9,9 +9,7 @@ import {
   ALERTA_INSTAGRAM,
   ALERTA_WHATSAPP_NOVOS,
   contarNuncaAbordados,
-  directsHoje,
   fimDeSemanaSP,
-  followsHoje,
   LIMITE_INSTAGRAM,
   LIMITE_WHATSAPP_NOVOS,
   MOTIVO_SAIDA_LABEL,
@@ -20,14 +18,23 @@ import {
   SECAO_DICA,
   SECAO_LABEL,
   SECOES,
+  totalLimite,
+  type ContagemLimite,
   type FilaDoDia as Fila,
+  type LimitesHoje,
   type MotivoManual,
   type MotivoSaida,
   type Secao,
+  type TipoLimite,
 } from "../../fila-do-dia";
 import { leadDisplayName } from "../../leads-shared";
 import type { LeadInboxRow } from "../../leads-types";
-import { gravarSaidasDaFila, montarFilaDoDiaAgora, tirarDaFila } from "../../leads-actions";
+import {
+  gravarSaidasDaFila,
+  montarFilaDoDiaAgora,
+  registrarForaDoApp,
+  tirarDaFila,
+} from "../../leads-actions";
 import { marcarLeadAbertoDoRadar } from "./filtros-radar";
 
 /**
@@ -42,12 +49,12 @@ import { marcarLeadAbertoDoRadar } from "./filtros-radar";
 export function FilaDoDia({
   fila,
   rows,
-  novosWhatsApp,
+  limites,
 }: {
   fila: Fila | null;
   rows: LeadInboxRow[];
-  /** Contatos novos no WhatsApp hoje (`contarNovosWhatsAppHoje`). */
-  novosWhatsApp?: number;
+  /** Directs, follows e WhatsApp novos de hoje, contados no banco (`contarLimitesHoje`). */
+  limites?: LimitesHoje;
 }) {
   const router = useRouter();
   const [montando, startMontar] = useTransition();
@@ -126,9 +133,6 @@ export function FilaDoDia({
     );
   }
 
-  const leads = rows.map((r) => r.lead);
-  const directs = directsHoje(leads);
-  const follows = followsHoje(leads);
   const total = secoes.reduce((n, s) => n + s.itens.length, 0);
   const feitos = secoes.reduce((n, s) => n + s.feitos, 0);
   // A primeira seção com pendência abre sozinha: é por onde começar.
@@ -151,7 +155,7 @@ export function FilaDoDia({
         />
       </div>
 
-      <LimitesDoDia novosWhatsApp={novosWhatsApp} directs={directs} follows={follows} />
+      {limites ? <LimitesDoDia limites={limites} /> : null}
 
       {total === 0 ? (
         <p className="text-sm text-muted mt-3">Nada na fila hoje.</p>
@@ -196,35 +200,81 @@ export function FilaDoDia({
  * Os limites que o dono controlava na mão. Contatos novos no WhatsApp: risco
  * do chip. Directs e follows no Instagram: bloqueio da conta. Fica em destaque
  * a partir do alerta, e diz quando o limite chegou.
+ *
+ * Cada linha soma o que o app viu com o que foi feito fora dele (direto no
+ * Instagram, em outro celular). "+1 fora do app" registra uma unidade e "−1"
+ * desfaz a última (0037).
  */
-function LimitesDoDia({
-  novosWhatsApp,
-  directs,
-  follows,
-}: {
-  novosWhatsApp?: number;
-  directs: number;
-  follows: number;
-}) {
-  const linha = (rotulo: string, n: number, limite: number, alerta: number) => (
-    <span
-      className={cn(
-        "whitespace-nowrap",
-        n >= limite ? "text-accent font-medium" : n >= alerta ? "text-ink font-medium" : "text-muted",
-      )}
-    >
-      {rotulo} {n} de {limite}
-      {n >= limite ? ", limite atingido" : n >= alerta ? ", perto do limite" : ""}
-    </span>
-  );
+function LimitesDoDia({ limites }: { limites: LimitesHoje }) {
+  const router = useRouter();
+  const [pendente, start] = useTransition();
+  const [erro, setErro] = useState<string | null>(null);
+
+  const mudar = (tipo: TipoLimite, delta: 1 | -1) => {
+    setErro(null);
+    start(async () => {
+      const r = await registrarForaDoApp(tipo, delta);
+      if (!r.ok) setErro(r.error ?? "Não consegui registrar.");
+      else router.refresh();
+    });
+  };
+
+  const linha = (
+    tipo: TipoLimite,
+    rotulo: string,
+    c: ContagemLimite,
+    limite: number,
+    alerta: number,
+  ) => {
+    const n = totalLimite(c);
+    return (
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span
+          className={cn(
+            "whitespace-nowrap",
+            n >= limite ? "text-accent font-medium" : n >= alerta ? "text-ink font-medium" : "text-muted",
+          )}
+        >
+          {rotulo} {n} de {limite}
+          {n >= limite ? ", limite atingido" : n >= alerta ? ", perto do limite" : ""}
+        </span>
+        {c.fora != null ? (
+          <>
+            <span className="text-xs text-muted whitespace-nowrap">
+              ({c.app} no app, {c.fora} fora)
+            </span>
+            <button
+              type="button"
+              disabled={pendente}
+              onClick={() => mudar(tipo, 1)}
+              className="text-xs border border-line px-2 py-0.5 text-ink hover:border-ink disabled:opacity-50"
+            >
+              +1 fora do app
+            </button>
+            {c.fora > 0 ? (
+              <button
+                type="button"
+                disabled={pendente}
+                onClick={() => mudar(tipo, -1)}
+                aria-label={`Desfazer um ${rotulo.toLowerCase()} feito fora do app`}
+                className="text-xs border border-line px-2 py-0.5 text-muted hover:border-ink hover:text-ink disabled:opacity-50"
+              >
+                −1
+              </button>
+            ) : null}
+          </>
+        ) : null}
+      </div>
+    );
+  };
+
   return (
-    <p className="text-sm mt-3 flex flex-wrap gap-x-4 gap-y-1">
-      {novosWhatsApp != null
-        ? linha("WhatsApp novos hoje:", novosWhatsApp, LIMITE_WHATSAPP_NOVOS, ALERTA_WHATSAPP_NOVOS)
-        : null}
-      {linha("Directs hoje:", directs, LIMITE_INSTAGRAM, ALERTA_INSTAGRAM)}
-      {linha("Follows hoje:", follows, LIMITE_INSTAGRAM, ALERTA_INSTAGRAM)}
-    </p>
+    <div className="text-sm mt-3 space-y-1">
+      {linha("whatsapp_novo", "WhatsApp novos hoje:", limites.whatsapp_novo, LIMITE_WHATSAPP_NOVOS, ALERTA_WHATSAPP_NOVOS)}
+      {linha("direct", "Directs hoje:", limites.direct, LIMITE_INSTAGRAM, ALERTA_INSTAGRAM)}
+      {linha("follow", "Follows hoje:", limites.follow, LIMITE_INSTAGRAM, ALERTA_INSTAGRAM)}
+      {erro ? <p className="text-accent font-medium">{erro}</p> : null}
+    </div>
   );
 }
 

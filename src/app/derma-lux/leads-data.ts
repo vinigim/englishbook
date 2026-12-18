@@ -1,7 +1,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { priorityScore } from "./leads-shared";
-import { hojeSP, type FilaDoDia, type MotivoSaida } from "./fila-do-dia";
+import {
+  hojeSP,
+  TIPOS_LIMITE,
+  type FilaDoDia,
+  type LimitesHoje,
+  type MotivoSaida,
+  type TipoLimite,
+} from "./fila-do-dia";
 import type {
   Lead,
   LeadAnalysis,
@@ -460,4 +467,50 @@ export async function contarNovosWhatsAppHoje(agora: Date = new Date()): Promise
     }),
   );
   return novos.filter(Boolean).length;
+}
+
+/**
+ * Os três limites do dia, contados no banco (e não sobre a lista carregada na
+ * tela): directs ("Já enviei pelo Instagram"), follows ("Segui no
+ * Instagram") e contatos novos no WhatsApp, cada um somado ao que o dono
+ * registrou como feito fora do app (0037).
+ *
+ * Uma marca desfeita sai da conta do app. Um registro "fora do app" só sai
+ * pelo −1 da própria tela.
+ */
+export async function contarLimitesHoje(agora: Date = new Date()): Promise<LimitesHoje> {
+  const supabase = await createClient();
+  const hoje = hojeSP(agora);
+  const inicio = new Date(`${hoje}T00:00:00-03:00`).toISOString();
+
+  const contarMarca = async (coluna: "instagram_sent_at" | "instagram_seguido_em") => {
+    const { count, error } = await supabase
+      .from("wa_leads")
+      .select("id", { count: "exact", head: true })
+      .gte(coluna, inicio);
+    return error ? 0 : (count ?? 0);
+  };
+
+  const [directs, follows, novosWhatsApp, registros] = await Promise.all([
+    contarMarca("instagram_sent_at"),
+    contarMarca("instagram_seguido_em"),
+    contarNovosWhatsAppHoje(agora),
+    supabase.from("limites_dia_registros").select("tipo").eq("dia", hoje),
+  ]);
+
+  // Sem a migração 0037 a consulta falha: a tela mostra só o que o app viu.
+  const fora: Record<TipoLimite, number> | null = registros.error
+    ? null
+    : { direct: 0, follow: 0, whatsapp_novo: 0 };
+  if (fora) {
+    for (const r of (registros.data ?? []) as { tipo: string }[]) {
+      if ((TIPOS_LIMITE as readonly string[]).includes(r.tipo)) fora[r.tipo as TipoLimite] += 1;
+    }
+  }
+
+  return {
+    direct: { app: directs, fora: fora?.direct ?? null },
+    follow: { app: follows, fora: fora?.follow ?? null },
+    whatsapp_novo: { app: novosWhatsApp, fora: fora?.whatsapp_novo ?? null },
+  };
 }

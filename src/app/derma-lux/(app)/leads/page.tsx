@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Alert } from "@/components/ui/Badge";
 import {
   countLeads,
-  contarNovosWhatsAppHoje,
+  contarLimitesHoje,
   countPendingAnalysis,
   getAnalysisSpend,
   getFilaDoDia,
@@ -67,13 +67,13 @@ function paraALista(rows: LeadInboxRow[]): LeadInboxRow[] {
 }
 
 export default async function LeadsPage() {
-  const [rows, total, pending, spend, fila, novosWhatsApp] = await Promise.all([
+  const [rows, total, pending, spend, fila, limites] = await Promise.all([
     getLeadsInbox(),
     countLeads(),
     countPendingAnalysis(),
     getAnalysisSpend(),
     getFilaDoDia(),
-    contarNovosWhatsAppHoje(),
+    contarLimitesHoje(),
   ]);
 
   // Os filtros e a busca rodam sobre `rows`, então um lead não carregado é um
@@ -169,7 +169,7 @@ export default async function LeadsPage() {
               para o banco — me avise.
             </Alert>
           ) : null}
-          <InboxClient rows={paraALista(rows)} fila={fila} novosWhatsApp={novosWhatsApp} />
+          <InboxClient rows={paraALista(rows)} fila={fila} limites={limites} />
         </>
       )}
     </div>
