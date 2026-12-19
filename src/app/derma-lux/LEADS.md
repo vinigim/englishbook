@@ -827,3 +827,22 @@ O teste de RLS que mais importa: entre com uma conta que **não** esteja em
   pela lista (`marcarLeadAbertoDoRadar` / `veioDoRadar`): a lista volta já
   carregada e na mesma rolagem. Ação na ficha que chama `revalidatePath` faz o
   Next descartar essa cópia, e a lista volta atualizada.
+
+## Status de cada mensagem e divergências (0039)
+
+Cada mensagem nossa no WhatsApp tem um status: **pendente** (relógio),
+**enviada** (um tique), **entregue** (dois tiques ou lida) ou **falhou**. Vem
+do evento da própria mensagem, do evento `messages.update` (marque
+`MESSAGES_UPDATE` no webhook da Evolution para receber ao vivo) e da
+conferência em `/derma-lux/leads/divergencias`, que relê os últimos 7 dias
+da Evolution e só faz o status andar para a frente.
+
+Pendente e falhou não contam como "mandei": não tiram o lead de "nunca
+abordado" nem entram em "WhatsApp novos hoje". "Já chamei por fora" continua
+valendo para a cadência, mas aparece como "chamado por fora, sem
+verificação".
+
+A tela de divergências lista, sem corrigir nada: marca "por fora" sem
+mensagem no WhatsApp do Radar, mensagem sem confirmação de entrega, mensagem
+pendente ou recusada, e conversas que estão no WhatsApp e não entraram no
+Radar.

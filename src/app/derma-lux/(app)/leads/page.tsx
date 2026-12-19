@@ -128,10 +128,22 @@ export default async function LeadsPage() {
               Conversas não identificadas
             </Link>
             <Link
+              href="/derma-lux/leads/divergencias"
+              className="text-sm text-muted hover:text-ink underline transition-colors"
+            >
+              Divergências do WhatsApp
+            </Link>
+            <Link
               href="/derma-lux/leads/duplicados"
               className="text-sm text-muted hover:text-ink underline transition-colors"
             >
               Possíveis duplicados
+            </Link>
+            <Link
+              href="/derma-lux/leads/qualidade"
+              className="text-sm text-muted hover:text-ink underline transition-colors"
+            >
+              Qualidade dos dados
             </Link>
           </div>
           <InboxActions pendentes={pending} />

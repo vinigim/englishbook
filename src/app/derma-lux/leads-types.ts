@@ -70,6 +70,10 @@ export type Lead = {
    * lead conta como sem WhatsApp. Opcional para não quebrar antes da migração.
    */
   numero_errado_em?: string | null;
+  /** Decisão do dono sobre celular e Instagram de média confiança (0040). */
+  validacao_celular?: "aprovado" | "rejeitado" | null;
+  validacao_instagram?: "aprovado" | "rejeitado" | null;
+  validado_em?: string | null;
   /** Por que o dono descartou o lead (0035). */
   motivo_descarte?: string | null;
   /**
@@ -127,6 +131,8 @@ export type WaMessage = {
   media_url: string | null;
   media_mime: string | null;
   sent_at: string;
+  /** Só mensagens nossas do WhatsApp (0039). Ausente antes da migração. */
+  status?: "pendente" | "enviada" | "entregue" | "falhou" | null;
 };
 
 export type LeadAnalysis = {

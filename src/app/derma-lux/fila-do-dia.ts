@@ -9,6 +9,7 @@ import {
 import type { Lead, LeadAnalysis, LeadRentals } from "./leads-types";
 import { instagramDoLead, leadDisplayName } from "./leads-shared";
 import { acharDuplicados } from "@/lib/leads/duplicados";
+import { precisaValidar } from "@/lib/leads/qualidade";
 
 /**
  * Fila do dia: o trabalho de leads de hoje, montado às 6h (cron) e guardado em
@@ -85,7 +86,15 @@ export type TipoLimite = (typeof TIPOS_LIMITE)[number];
  * `fora` é null quando a migração 0037 ainda não rodou.
  */
 export type ContagemLimite = { app: number; fora: number | null };
-export type LimitesHoje = Record<TipoLimite, ContagemLimite>;
+export type LimitesHoje = Record<TipoLimite, ContagemLimite> & {
+  /**
+   * Follows nas últimas 24 horas, além do total do dia: o limite do Instagram
+   * é uma janela móvel, não zera à meia-noite.
+   */
+  follow24h?: ContagemLimite;
+  /** Os "+1 fora do app" de hoje, com hora e canal (0037). */
+  registrosFora?: { tipo: TipoLimite; criado_em: string }[];
+};
 
 export function totalLimite(c: ContagemLimite): number {
   return c.app + (c.fora ?? 0);
@@ -189,7 +198,10 @@ export type LinhaFila = {
  */
 export type SaidasPorLead = Map<string, string[]>;
 
-/** Sábado ou domingo em São Paulo: sem fila (o dono trabalha leads só em dias úteis). */
+/**
+ * Sábado ou domingo em São Paulo. Até 19/12 era o dia sem fila; agora a fila
+ * sai todos os dias, e isto fica para quem precisar saber o dia da semana.
+ */
 export function fimDeSemanaSP(agora: Date = new Date()): boolean {
   const dia = agora.toLocaleDateString("en-US", { timeZone: "America/Sao_Paulo", weekday: "short" });
   return dia === "Sat" || dia === "Sun";
@@ -510,6 +522,13 @@ export function montarFila(
       const e = estadoContato(l.lead);
       return e.estado === "aguardando_ele" && e.canal !== null;
     })
+    // Celular ou @ de média confiança só volta a ser usado depois do aprovar
+    // do dono (tela "Qualidade dos dados").
+    .filter((l) => {
+      const canal = estadoContato(l.lead).canal;
+      if (canal === "instagram") return !precisaValidar(l.lead, "instagram");
+      return !precisaValidar(l.lead, "celular");
+    })
     .map((l) => ({ l, prox: proximoToque(l.lead, saidasPorLead.get(l.lead.id), agora) }))
     .filter((x): x is { l: LinhaFila; prox: NonNullable<typeof x.prox> } => x.prox !== null)
     .sort((a, b) => b.prox.diasDoPrimeiro - a.prox.diasDoPrimeiro)
@@ -529,7 +548,9 @@ export function montarFila(
   const primeiroWhatsapp: ItemFila[] = [];
   for (const l of nunca) {
     if (primeiroWhatsapp.length >= META_PRIMEIRO_WHATSAPP) break;
-    if (temWhatsApp(l.lead) === true && livre(l)) primeiroWhatsapp.push(pega(l));
+    if (temWhatsApp(l.lead) === true && !precisaValidar(l.lead, "celular") && livre(l)) {
+      primeiroWhatsapp.push(pega(l));
+    }
   }
   const primeiroInstagram: ItemFila[] = [];
   for (const l of nunca) {
@@ -538,6 +559,7 @@ export function montarFila(
       temWhatsApp(l.lead) === false &&
       instagramDoLead(l.lead) &&
       !l.lead.instagram_sent_at &&
+      !precisaValidar(l.lead, "instagram") &&
       livre(l)
     ) {
       primeiroInstagram.push(pega(l));

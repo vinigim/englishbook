@@ -35,6 +35,7 @@ import {
 } from "@/lib/leads/apresentacao";
 import { copiarNaHora } from "@/lib/copiar";
 import { cn } from "@/lib/utils";
+import { STATUS_ROTULO } from "@/lib/whatsapp/status";
 import { toWhatsAppNumber } from "../../../shared";
 import {
   ajustarSaudacao,
@@ -75,6 +76,7 @@ import { pareceRespostaAutomatica } from "@/lib/leads/resposta-automatica";
 import { chamadoHoje, mensagemJaEnviada } from "@/lib/leads/contato-hoje";
 import { BuscarInstagram } from "./BuscarInstagram";
 import { CidadeEspecialidade } from "./CidadeEspecialidade";
+import { OrigemDosDados } from "./OrigemDosDados";
 import { InstagramNaoEncontrado } from "./InstagramNaoEncontrado";
 import { TrocarTelefone } from "./TrocarTelefone";
 import { JuntarLead } from "./JuntarLead";
@@ -478,8 +480,10 @@ export function LeadDetailClient({
         };
       }
       // Marcar como enviado encerra o trabalho neste lead: volta direto ao
-      // radar, com os filtros de antes, para seguir para o próximo.
-      if (enviado) {
+      // radar, com os filtros de antes, para seguir para o próximo. Se o
+      // follow ainda não está marcado, fica aqui para marcar também: sair
+      // direto foi o que deixou um follow feito sem registro.
+      if (enviado && lead.instagram_seguido_em) {
         router.push(urlDoRadar());
         return null;
       }
@@ -488,7 +492,7 @@ export function LeadDetailClient({
         onde: "mensagem",
         tipo: "info",
         texto: enviado
-          ? "Marcado como enviado pelo Instagram e como frio confirmado."
+          ? "Direct marcado, e o lead como frio confirmado. Se seguiu o perfil, marque o follow também."
           : "Marcação removida.",
       };
     });
@@ -750,6 +754,7 @@ export function LeadDetailClient({
               cidade={lead.city}
               uf={lead.uf}
             />
+            <OrigemDosDados lead={lead} />
             <p className="text-muted text-xs">
               Origem: {lead.source} · última mensagem{" "}
               {relativeDays(lead.last_message_at)}
@@ -1346,7 +1351,7 @@ export function LeadDetailClient({
                 {lead.contato_fora_em ? (
                   <>
                     <Badge variant="success" className="whitespace-nowrap">
-                      ✓ chamado por fora
+                      ✓ chamado por fora · sem verificação
                     </Badge>
                     <span className="text-xs text-muted">{relativeDays(lead.contato_fora_em)}</span>
                     <button
@@ -1369,66 +1374,79 @@ export function LeadDetailClient({
             {/* A marcação de envio fica em linha própria: ela não é uma saída
                 para outro app como as de cima, é o registro de que já saiu. */}
             {instagram ? (
-              <div className="mt-3 pt-3 border-t border-line">
-                {lead.instagram_sent_at ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="success" className="whitespace-nowrap">
-                      ✓ enviado pelo Instagram
-                    </Badge>
-                    <span className="text-xs text-muted">
-                      {relativeDays(lead.instagram_sent_at)}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={pendente}
-                      onClick={() => marcarEnviado(false)}
-                      className="text-xs text-muted underline disabled:opacity-50"
-                    >
-                      desmarcar
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        loading={pendente}
-                        onClick={() => marcarEnviado(true)}
+              <div className="mt-3 pt-3 border-t border-line space-y-2">
+                {/*
+                  Direct e follow são marcas independentes, cada uma com a sua
+                  data e hora: marcar uma nunca esconde a outra. Antes, marcar
+                  o direct escondia o botão do follow, e o follow feito depois
+                  ficava sem registro (e fora do limite do dia).
+                */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {lead.instagram_sent_at ? (
+                    <>
+                      <Badge variant="success" className="whitespace-nowrap">
+                        ✓ direct enviado
+                      </Badge>
+                      <span className="text-xs text-muted">
+                        {dataHora(lead.instagram_sent_at)}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={pendente}
+                        onClick={() => marcarEnviado(false)}
+                        className="text-xs text-muted underline disabled:opacity-50"
                       >
-                        Já enviei pelo Instagram
-                      </Button>
-                      {lead.instagram_seguido_em ? (
-                        <span className="text-xs text-muted">
-                          ✓ seguido {relativeDays(lead.instagram_seguido_em)} ·{" "}
-                          <button
-                            type="button"
-                            disabled={pendente}
-                            onClick={() => marcarSeguido(false)}
-                            className="underline disabled:opacity-50"
-                          >
-                            desmarcar
-                          </button>
-                        </span>
-                      ) : (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          loading={pendente}
-                          onClick={() => marcarSeguido(true)}
-                        >
-                          Segui no Instagram
-                        </Button>
-                      )}
-                    </div>
-                    <p className="text-xs text-muted mt-1.5">
-                      O que sai pelo WhatsApp volta na sincronização e o painel
-                      percebe sozinho. O Instagram não volta nunca — essa marca
-                      é a única forma de o sistema saber. Marcar também põe o
-                      lead como frio confirmado.
-                    </p>
-                  </>
-                )}
+                        desmarcar
+                      </button>
+                    </>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      loading={pendente}
+                      onClick={() => marcarEnviado(true)}
+                    >
+                      Já enviei pelo Instagram
+                    </Button>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {lead.instagram_seguido_em ? (
+                    <>
+                      <Badge variant="success" className="whitespace-nowrap">
+                        ✓ seguido
+                      </Badge>
+                      <span className="text-xs text-muted">
+                        {dataHora(lead.instagram_seguido_em)}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={pendente}
+                        onClick={() => marcarSeguido(false)}
+                        className="text-xs text-muted underline disabled:opacity-50"
+                      >
+                        desmarcar
+                      </button>
+                    </>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      loading={pendente}
+                      onClick={() => marcarSeguido(true)}
+                    >
+                      Segui no Instagram
+                    </Button>
+                  )}
+                </div>
+                {!lead.instagram_sent_at ? (
+                  <p className="text-xs text-muted">
+                    O que sai pelo WhatsApp volta na sincronização e o painel
+                    percebe sozinho. O Instagram não volta nunca — essa marca
+                    é a única forma de o sistema saber. Marcar o direct também
+                    põe o lead como frio confirmado.
+                  </p>
+                ) : null}
               </div>
             ) : null}
 
@@ -1466,6 +1484,14 @@ export function LeadDetailClient({
     </div>
   );
 }
+
+/** Os tiques do WhatsApp, em texto: o título traz a explicação. */
+const STATUS_TIQUE: Record<NonNullable<WaMessage["status"]>, string> = {
+  pendente: "🕓 pendente",
+  enviada: "✓ enviada",
+  entregue: "✓✓ entregue",
+  falhou: "⚠ falhou",
+};
 
 function MessageBubble({ msg }: { msg: WaMessage }) {
   const daEmpresa = msg.direction === "out";
@@ -1525,8 +1551,33 @@ function MessageBubble({ msg }: { msg: WaMessage }) {
             minute: "2-digit",
           })}
           {msg.provider === "instagram" ? " · Instagram" : null}
+          {daEmpresa && msg.status ? (
+            <span
+              title={STATUS_ROTULO[msg.status]}
+              className={cn("ml-1", msg.status === "falhou" ? "text-paper font-medium" : null)}
+            >
+              {" · "}
+              {STATUS_TIQUE[msg.status]}
+            </span>
+          ) : null}
         </p>
       </div>
     </li>
   );
+}
+
+/** "19/12 às 14:32", no horário de São Paulo. */
+function dataHora(iso: string): string {
+  const d = new Date(iso);
+  const dia = d.toLocaleDateString("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    day: "2-digit",
+    month: "2-digit",
+  });
+  const hora = d.toLocaleTimeString("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return `${dia} às ${hora}`;
 }
