@@ -157,13 +157,32 @@ function grupoInstagram(row: LeadInboxRow): "com" | "sem" | "nao_encontrado" | n
  * (`instagram_sent_at`), porque o direct não sincroniza. Não olha o WhatsApp:
  * para cruzar os dois canais, combine com o grupo do WhatsApp.
  */
-function naoMandeiNoInstagram(row: LeadInboxRow): boolean {
-  return grupoInstagram(row) === "com" && !row.lead.instagram_sent_at;
+function naoMandeiNoInstagram(row: LeadInboxRow, directFeito: Set<string>): boolean {
+  if (grupoInstagram(row) !== "com" || row.lead.instagram_sent_at) return false;
+  // O mesmo @ em outro card (a clínica de vários médicos, um duplicado) que
+  // já recebeu direct: esse perfil já recebeu, e não pode aparecer aqui.
+  const handle = instagramDoLead(row.lead)?.toLowerCase();
+  return !handle || !directFeito.has(handle);
 }
 
-function noFiltroInstagram(row: LeadInboxRow, f: FiltroInstagram): boolean {
+/** Os @ que já receberam direct em algum card. */
+function perfisComDirect(rows: LeadInboxRow[]): Set<string> {
+  const feitos = new Set<string>();
+  for (const r of rows) {
+    if (!r.lead.instagram_sent_at) continue;
+    const h = instagramDoLead(r.lead)?.toLowerCase();
+    if (h) feitos.add(h);
+  }
+  return feitos;
+}
+
+function noFiltroInstagram(
+  row: LeadInboxRow,
+  f: FiltroInstagram,
+  directFeito: Set<string>,
+): boolean {
   if (f === "todos") return true;
-  if (f === "nao_enviei_ig") return naoMandeiNoInstagram(row);
+  if (f === "nao_enviei_ig") return naoMandeiNoInstagram(row, directFeito);
   return grupoInstagram(row) === f;
 }
 
@@ -472,6 +491,8 @@ export function InboxClient({
     setBusca("");
   }
 
+  const directFeito = useMemo(() => perfisComDirect(rows), [rows]);
+
   const visiveis = useMemo(() => {
     const termo = busca.trim().toLowerCase();
 
@@ -484,7 +505,7 @@ export function InboxClient({
         return false;
       }
 
-      if (!noFiltroInstagram(row, instagram)) return false;
+      if (!noFiltroInstagram(row, instagram, directFeito)) return false;
       if (whatsapp !== "todos" && grupoWhatsApp(row) !== whatsapp) return false;
 
       if (filtro === "sem_analise" && row.analysis) return false;
@@ -577,7 +598,7 @@ export function InboxClient({
       }
       return antigasPrimeiro ? ta - tb : tb - ta;
     });
-  }, [rows, filtro, situacao, instagram, whatsapp, busca]);
+  }, [rows, filtro, situacao, instagram, whatsapp, busca, directFeito]);
 
   const contagem = useMemo(() => {
     const c: Record<Filtro, number> = {
@@ -648,12 +669,12 @@ export function InboxClient({
     for (const row of rows) {
       const ig = grupoInstagram(row);
       if (ig) c[ig] += 1;
-      if (naoMandeiNoInstagram(row)) c.nao_enviei_ig += 1;
+      if (naoMandeiNoInstagram(row, directFeito)) c.nao_enviei_ig += 1;
       const wa = grupoWhatsApp(row);
       if (wa) c[wa] += 1;
     }
     return c;
-  }, [rows]);
+  }, [rows, directFeito]);
 
   // Clicar no chip já ligado desliga o grupo: cada grupo tem o seu "todos"
   // implícito, sem gastar mais dois chips na linha.

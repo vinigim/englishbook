@@ -102,6 +102,7 @@ export function FilaDoDia({
           Fim de semana: sem fila. A de segunda é montada às 6h e já inclui o que
           chegar até lá.
         </p>
+        {limites ? <LimitesDoDia limites={limites} /> : null}
       </div>
     );
   }
@@ -129,6 +130,7 @@ export function FilaDoDia({
           {montando ? "Montando… (até 1 min)" : "Montar agora"}
         </Button>
         {erro ? <p className="text-sm text-accent font-medium mt-2">{erro}</p> : null}
+        {limites ? <LimitesDoDia limites={limites} /> : null}
       </div>
     );
   }
@@ -205,6 +207,20 @@ export function FilaDoDia({
  * Instagram, em outro celular). "+1 fora do app" registra uma unidade e "−1"
  * desfaz a última (0037).
  */
+const ROTULO_REGISTRO: Record<TipoLimite, string> = {
+  direct: "direct",
+  follow: "follow",
+  whatsapp_novo: "WhatsApp novo",
+};
+
+function horaSP(iso: string): string {
+  return new Date(iso).toLocaleTimeString("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 function LimitesDoDia({ limites }: { limites: LimitesHoje }) {
   const router = useRouter();
   const [pendente, start] = useTransition();
@@ -268,11 +284,35 @@ function LimitesDoDia({ limites }: { limites: LimitesHoje }) {
     );
   };
 
+  const f24 = limites.follow24h ? totalLimite(limites.follow24h) : null;
+  const registros = limites.registrosFora ?? [];
+
   return (
     <div className="text-sm mt-3 space-y-1">
       {linha("whatsapp_novo", "WhatsApp novos hoje:", limites.whatsapp_novo, LIMITE_WHATSAPP_NOVOS, ALERTA_WHATSAPP_NOVOS)}
       {linha("direct", "Directs hoje:", limites.direct, LIMITE_INSTAGRAM, ALERTA_INSTAGRAM)}
       {linha("follow", "Follows hoje:", limites.follow, LIMITE_INSTAGRAM, ALERTA_INSTAGRAM)}
+      {f24 !== null ? (
+        // O limite do Instagram é uma janela móvel de 24 horas: os follows de
+        // ontem à noite ainda contam hoje de manhã.
+        <p
+          className={cn(
+            "text-xs",
+            f24 >= LIMITE_INSTAGRAM ? "text-accent font-medium" : f24 >= ALERTA_INSTAGRAM ? "text-ink font-medium" : "text-muted",
+          )}
+        >
+          Follows nas últimas 24 horas: {f24} de {LIMITE_INSTAGRAM}
+          {f24 >= LIMITE_INSTAGRAM ? ", espere antes de seguir mais" : ""}
+        </p>
+      ) : null}
+      {registros.length > 0 ? (
+        <p className="text-xs text-muted">
+          Fora do app hoje:{" "}
+          {registros
+            .map((r) => `${ROTULO_REGISTRO[r.tipo]} às ${horaSP(r.criado_em)}`)
+            .join(" · ")}
+        </p>
+      ) : null}
       {erro ? <p className="text-accent font-medium">{erro}</p> : null}
     </div>
   );

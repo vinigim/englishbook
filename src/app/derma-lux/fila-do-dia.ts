@@ -82,7 +82,15 @@ export type TipoLimite = (typeof TIPOS_LIMITE)[number];
  * `fora` é null quando a migração 0037 ainda não rodou.
  */
 export type ContagemLimite = { app: number; fora: number | null };
-export type LimitesHoje = Record<TipoLimite, ContagemLimite>;
+export type LimitesHoje = Record<TipoLimite, ContagemLimite> & {
+  /**
+   * Follows nas últimas 24 horas, além do total do dia: o limite do Instagram
+   * é uma janela móvel, não zera à meia-noite.
+   */
+  follow24h?: ContagemLimite;
+  /** Os "+1 fora do app" de hoje, com hora e canal (0037). */
+  registrosFora?: { tipo: TipoLimite; criado_em: string }[];
+};
 
 export function totalLimite(c: ContagemLimite): number {
   return c.app + (c.fora ?? 0);

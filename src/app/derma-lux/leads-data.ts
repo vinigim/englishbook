@@ -499,20 +499,36 @@ export async function contarLimitesHoje(agora: Date = new Date()): Promise<Limit
   const hoje = hojeSP(agora);
   const inicio = new Date(`${hoje}T00:00:00-03:00`).toISOString();
 
-  const contarMarca = async (coluna: "instagram_sent_at" | "instagram_seguido_em") => {
+  const contarMarca = async (
+    coluna: "instagram_sent_at" | "instagram_seguido_em",
+    desde: string = inicio,
+  ) => {
     const { count, error } = await supabase
       .from("wa_leads")
       .select("id", { count: "exact", head: true })
-      .gte(coluna, inicio);
+      .gte(coluna, desde);
     return error ? 0 : (count ?? 0);
   };
+  // O limite de follows do Instagram é uma janela móvel de 24 horas.
+  const ha24h = new Date(agora.getTime() - 24 * 60 * 60 * 1000).toISOString();
 
-  const [directs, follows, novosWhatsApp, registros] = await Promise.all([
-    contarMarca("instagram_sent_at"),
-    contarMarca("instagram_seguido_em"),
-    contarNovosWhatsAppHoje(agora),
-    supabase.from("limites_dia_registros").select("tipo").eq("dia", hoje),
-  ]);
+  const [directs, follows, follows24h, novosWhatsApp, registros, follows24hFora] =
+    await Promise.all([
+      contarMarca("instagram_sent_at"),
+      contarMarca("instagram_seguido_em"),
+      contarMarca("instagram_seguido_em", ha24h),
+      contarNovosWhatsAppHoje(agora),
+      supabase
+        .from("limites_dia_registros")
+        .select("tipo, criado_em")
+        .eq("dia", hoje)
+        .order("criado_em", { ascending: true }),
+      supabase
+        .from("limites_dia_registros")
+        .select("id", { count: "exact", head: true })
+        .eq("tipo", "follow")
+        .gte("criado_em", ha24h),
+    ]);
 
   // Sem a migração 0037 a consulta falha: a tela mostra só o que o app viu.
   const fora: Record<TipoLimite, number> | null = registros.error
@@ -528,5 +544,15 @@ export async function contarLimitesHoje(agora: Date = new Date()): Promise<Limit
     direct: { app: directs, fora: fora?.direct ?? null },
     follow: { app: follows, fora: fora?.follow ?? null },
     whatsapp_novo: { app: novosWhatsApp, fora: fora?.whatsapp_novo ?? null },
+    follow24h: {
+      app: follows24h,
+      fora: follows24hFora.error ? null : (follows24hFora.count ?? 0),
+    },
+    registrosFora: fora
+      ? ((registros.data ?? []) as { tipo: string; criado_em: string }[])
+          .filter((r): r is { tipo: TipoLimite; criado_em: string } =>
+            (TIPOS_LIMITE as readonly string[]).includes(r.tipo),
+          )
+      : [],
   };
 }
