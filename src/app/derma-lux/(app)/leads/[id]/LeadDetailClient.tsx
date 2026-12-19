@@ -80,6 +80,7 @@ import { TrocarTelefone } from "./TrocarTelefone";
 import { JuntarLead } from "./JuntarLead";
 import { NumeroErrado } from "./NumeroErrado";
 import { MotivoDescarte } from "./MotivoDescarte";
+import { RetomarDepois } from "./RetomarDepois";
 import { linkDoPerfil, origemDoPerfil } from "@/lib/leads/troca-telefone";
 import { urlDoRadar } from "../filtros-radar";
 
@@ -992,6 +993,10 @@ export function LeadDetailClient({
                 />
               ) : situacao === "descartado" ? (
                 <MotivoDescarte leadId={lead.id} atual={lead.motivo_descarte ?? null} />
+              ) : null}
+
+              {situacao !== "descartado" ? (
+                <RetomarDepois leadId={lead.id} atual={lead.snoozed_until} />
               ) : null}
             </div>
 
