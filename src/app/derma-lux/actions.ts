@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import type { HistoricoLocacao } from "./types";
+import { FORMAS_PAGAMENTO, STATUS_PAGAMENTO, type HistoricoLocacao } from "./types";
 
 export type ActionResult = { ok: boolean; error?: string };
 
@@ -92,6 +92,9 @@ const rentalSchema = z
     specialized_technique: z.boolean().nullish(),
     freddo: z.boolean().nullish(),
     freddo_price: z.number().nullish(),
+    forma_pagamento: z.enum(FORMAS_PAGAMENTO).nullish(),
+    status_pagamento: z.enum(STATUS_PAGAMENTO).nullish(),
+    pago_em: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data de pagamento inválida").nullish(),
   })
   .refine((d) => d.end_time > d.start_time, {
     message: "O término deve ser depois do início",
@@ -126,13 +129,23 @@ export async function saveRental(input: unknown): Promise<ActionResult> {
     specialized_technique: rest.specialized_technique ?? null,
     freddo: rest.freddo ?? null,
     freddo_price: rest.freddo ? rest.freddo_price ?? null : null,
+    forma_pagamento: rest.forma_pagamento ?? null,
+    status_pagamento: rest.status_pagamento ?? null,
+    pago_em: rest.status_pagamento === "pago" ? rest.pago_em ?? null : null,
   };
 
   const { error } = id
     ? await supabase.from("rentals").update(row).eq("id", id)
     : await supabase.from("rentals").insert(row);
 
-  if (error) return { ok: false, error: error.message };
+  if (error) {
+    return {
+      ok: false,
+      error: /forma_pagamento|status_pagamento|pago_em/.test(error.message)
+        ? "Falta rodar a migração 0042 no Supabase."
+        : error.message,
+    };
+  }
   revalidateAll();
   return { ok: true };
 }

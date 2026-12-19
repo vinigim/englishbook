@@ -34,6 +34,29 @@ export type Rental = {
   distance_km: number | null;
   /** O lead do Radar que fez esta locação (0014). Nulo = não conciliado. */
   wa_lead_id: string | null;
+  /** Forma e status do pagamento (0042). Ausentes antes da migração. */
+  forma_pagamento?: FormaPagamento | null;
+  status_pagamento?: StatusPagamento | null;
+  pago_em?: string | null;
+};
+
+export const FORMAS_PAGAMENTO = ["pix", "dinheiro", "cartao", "transferencia", "boleto", "outro"] as const;
+export type FormaPagamento = (typeof FORMAS_PAGAMENTO)[number];
+export const FORMA_PAGAMENTO_LABEL: Record<FormaPagamento, string> = {
+  pix: "Pix",
+  dinheiro: "Dinheiro",
+  cartao: "Cartão",
+  transferencia: "Transferência",
+  boleto: "Boleto",
+  outro: "Outro",
+};
+
+export const STATUS_PAGAMENTO = ["pendente", "parcial", "pago"] as const;
+export type StatusPagamento = (typeof STATUS_PAGAMENTO)[number];
+export const STATUS_PAGAMENTO_LABEL: Record<StatusPagamento, string> = {
+  pendente: "Pendente",
+  parcial: "Pago em parte",
+  pago: "Pago",
 };
 
 export type BlockPeriod = "full" | "morning" | "afternoon";

@@ -2,7 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { Equipment, HistoricoLocacao, Rental } from "../types";
+import type { Equipment, FormaPagamento, HistoricoLocacao, Rental, StatusPagamento } from "../types";
+import {
+  FORMAS_PAGAMENTO,
+  FORMA_PAGAMENTO_LABEL,
+  STATUS_PAGAMENTO,
+  STATUS_PAGAMENTO_LABEL,
+} from "../types";
 import {
   checkConflict,
   minutes,
@@ -49,6 +55,9 @@ type FormState = {
   specialized_technique: "" | "sim" | "nao";
   freddo: "" | "sim" | "nao";
   freddo_price: string;
+  forma_pagamento: string;
+  status_pagamento: string;
+  pago_em: string;
 };
 
 /** Valor sugerido ao marcar o Freddo; dá para mudar em cada aluguel. */
@@ -105,6 +114,9 @@ function buildInitial(
         initial.freddo_price != null
           ? initial.freddo_price.toFixed(2).replace(".", ",")
           : "",
+      forma_pagamento: initial.forma_pagamento ?? "",
+      status_pagamento: initial.status_pagamento ?? "",
+      pago_em: initial.pago_em ?? "",
     };
   }
   return {
@@ -125,7 +137,24 @@ function buildInitial(
     specialized_technique: "",
     freddo: "",
     freddo_price: "",
+    forma_pagamento: "",
+    status_pagamento: "",
+    pago_em: "",
   };
+}
+
+/**
+ * Regra do dono (19/12): a locação é gravada em horas cheias desde o início.
+ * Pediu 8h30–10h? Grava 8h30–10h30. Devolve o término arredondado para cima,
+ * ou o mesmo término quando a duração já é de horas inteiras.
+ */
+export function terminoEmHorasCheias(inicio: string, termino: string): string {
+  const ini = minutes(inicio);
+  const fim = minutes(termino);
+  if (!(fim > ini)) return termino;
+  const horas = Math.ceil((fim - ini) / 60);
+  const novo = Math.min(ini + horas * 60, 23 * 60 + 59);
+  return `${String(Math.floor(novo / 60)).padStart(2, "0")}:${String(novo % 60).padStart(2, "0")}`;
 }
 
 export function RentalModal({
@@ -277,6 +306,12 @@ export function RentalModal({
       return;
     }
 
+    // Horas cheias: ajusta o término antes de gravar, e a tela mostra o novo.
+    const terminoCheio = terminoEmHorasCheias(form.start_time, form.end_time);
+    if (terminoCheio !== form.end_time) {
+      setForm((f) => ({ ...f, end_time: terminoCheio }));
+    }
+
     setSaving(true);
     const res = await saveRental({
       id: initial?.id ?? null,
@@ -286,7 +321,7 @@ export function RentalModal({
       equip_id: form.equip_id,
       date: form.date,
       start_time: form.start_time,
-      end_time: form.end_time,
+      end_time: terminoCheio,
       price: parseBRL(form.price),
       freight_price: parseBRL(form.freight_price),
       technique_price:
@@ -312,6 +347,9 @@ export function RentalModal({
         form.freddo === "sim" ? true : form.freddo === "nao" ? false : null,
       freddo_price:
         form.freddo === "sim" ? parseBRL(form.freddo_price) : null,
+      forma_pagamento: form.forma_pagamento || null,
+      status_pagamento: form.status_pagamento || null,
+      pago_em: form.status_pagamento === "pago" ? form.pago_em || null : null,
     });
     setSaving(false);
 
@@ -452,6 +490,14 @@ export function RentalModal({
                 value={form.end_time}
                 onChange={(e) => set("end_time", e.target.value)}
               />
+              {form.start_time &&
+              form.end_time &&
+              terminoEmHorasCheias(form.start_time, form.end_time) !== form.end_time ? (
+                <p className="text-xs text-muted mt-1">
+                  Grava em horas cheias: até{" "}
+                  {terminoEmHorasCheias(form.start_time, form.end_time)}
+                </p>
+              ) : null}
             </Field>
           </div>
 
@@ -594,6 +640,47 @@ export function RentalModal({
             ) : null}
           </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <Field label="Forma de pagamento">
+              <select
+                className={inputCls}
+                value={form.forma_pagamento}
+                onChange={(e) => set("forma_pagamento", e.target.value)}
+              >
+                <option value="">— selecione —</option>
+                {FORMAS_PAGAMENTO.map((f) => (
+                  <option key={f} value={f}>
+                    {FORMA_PAGAMENTO_LABEL[f]}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Pagamento">
+              <select
+                className={inputCls}
+                value={form.status_pagamento}
+                onChange={(e) => set("status_pagamento", e.target.value)}
+              >
+                <option value="">— selecione —</option>
+                {STATUS_PAGAMENTO.map((st) => (
+                  <option key={st} value={st}>
+                    {STATUS_PAGAMENTO_LABEL[st]}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            {form.status_pagamento === "pago" ? (
+              <Field label="Pago em">
+                <input
+                  type="date"
+                  className={inputCls}
+                  value={form.pago_em}
+                  onChange={(e) => set("pago_em", e.target.value)}
+                />
+              </Field>
+            ) : null}
+          </div>
+
           <Field label="Observações">
             <input
               className={inputCls}
@@ -662,6 +749,9 @@ const CAMPOS_HISTORICO: Record<string, string> = {
   sterilized: "Esterilizado",
   notes: "Observações",
   wa_lead_id: "Lead do Radar",
+  forma_pagamento: "Forma de pagamento",
+  status_pagamento: "Pagamento",
+  pago_em: "Pago em",
 };
 
 const CAMPOS_VALOR = new Set(["price", "freight_price", "technique_price", "freddo_price"]);
@@ -673,7 +763,9 @@ function valorHistorico(campo: string, v: unknown, equipment: Equipment[]): stri
     return Number.isFinite(n) ? fmtBRL(n) : String(v);
   }
   if (campo === "start_time" || campo === "end_time") return String(v).slice(0, 5);
-  if (campo === "date") return fmtDataCurta(String(v));
+  if (campo === "date" || campo === "pago_em") return fmtDataCurta(String(v));
+  if (campo === "forma_pagamento") return FORMA_PAGAMENTO_LABEL[v as FormaPagamento] ?? String(v);
+  if (campo === "status_pagamento") return STATUS_PAGAMENTO_LABEL[v as StatusPagamento] ?? String(v);
   if (typeof v === "boolean") return v ? "sim" : "não";
   if (campo === "equip_id") return equipment.find((e) => e.id === v)?.name ?? "outro equipamento";
   if (campo === "wa_lead_id") return "vinculado";

@@ -29,6 +29,9 @@ type RawRental = {
   freddo?: boolean | null;
   freddo_price?: number | string | null;
   wa_lead_id?: string | null;
+  forma_pagamento?: string | null;
+  status_pagamento?: string | null;
+  pago_em?: string | null;
 };
 
 function toRental(r: RawRental): Rental {
@@ -55,6 +58,9 @@ function toRental(r: RawRental): Rental {
     city: cidade ? `${cidade.nome}/${cidade.uf}` : null,
     distance_km: null,
     wa_lead_id: r.wa_lead_id ?? null,
+    forma_pagamento: (r.forma_pagamento ?? null) as Rental["forma_pagamento"],
+    status_pagamento: (r.status_pagamento ?? null) as Rental["status_pagamento"],
+    pago_em: r.pago_em ?? null,
   };
 }
 

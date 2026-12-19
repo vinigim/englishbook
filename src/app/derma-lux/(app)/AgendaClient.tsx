@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Block, BlockPeriod, BlockReason, Equipment, Rental } from "../types";
 import { fmtBRL, fmtDayHeading, minutes, todayStr, whatsAppUrl } from "../shared";
+import { FORMA_PAGAMENTO_LABEL, STATUS_PAGAMENTO_LABEL } from "../types";
 import { deleteRental, deleteBlock } from "../actions";
 import { RentalModal } from "./RentalModal";
 import { BlockModal } from "./BlockModal";
@@ -52,11 +53,29 @@ export function AgendaClient({
     const upcoming = rentals.filter((r) => r.date >= today);
     const todays = rentals.filter((r) => r.date === today);
     const revenue = upcoming.reduce((s, r) => s + (r.price || 0), 0);
+    // Pagamento em aberto: locação até hoje marcada como pendente ou parcial.
+    // Locações antigas sem status não entram, porque não dá para saber.
+    const emAberto = rentals.filter(
+      (r) =>
+        r.date <= today &&
+        (r.status_pagamento === "pendente" || r.status_pagamento === "parcial")
+    );
+    const aberto = emAberto.reduce(
+      (s, r) =>
+        s +
+        (r.price || 0) +
+        (r.freight_price || 0) +
+        (r.technique_price || 0) +
+        (r.freddo_price || 0),
+      0
+    );
     return {
       todays: todays.length,
       upcoming: upcoming.length,
       equip: equipment.length,
       revenue,
+      aberto,
+      abertoQtd: emAberto.length,
     };
   }, [rentals, equipment, today]);
 
@@ -184,13 +203,18 @@ export function AgendaClient({
       </div>
 
       {/* Estatísticas */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-7">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-7">
         <Stat k="Aluguéis hoje" v={String(stats.todays)} />
         <Stat k="Próximos aluguéis" v={String(stats.upcoming)} />
         <Stat k="Equipamentos" v={String(stats.equip)} />
         <Stat
           k="A receber (futuro)"
           v={stats.revenue ? fmtBRL(stats.revenue) : "—"}
+          small
+        />
+        <Stat
+          k={`Pagamento em aberto${stats.abertoQtd ? ` (${stats.abertoQtd})` : ""}`}
+          v={stats.aberto ? fmtBRL(stats.aberto) : "—"}
           small
         />
       </div>
@@ -291,6 +315,14 @@ export function AgendaClient({
                           {r.phone ? <span>📞 {r.phone}</span> : null}
                           {r.price != null ? (
                             <span>💰 {fmtBRL(r.price)}</span>
+                          ) : null}
+                          {r.status_pagamento ? (
+                            <span>
+                              💳 {STATUS_PAGAMENTO_LABEL[r.status_pagamento]}
+                              {r.forma_pagamento
+                                ? ` · ${FORMA_PAGAMENTO_LABEL[r.forma_pagamento]}`
+                                : ""}
+                            </span>
                           ) : null}
                           {r.tips_used ? (
                             <span>🔧 Ponteiras: {r.tips_used}</span>
