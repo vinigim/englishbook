@@ -407,7 +407,9 @@ function CandidatoLinha({
           <Badge variant="danger">responder ele</Badge>
         ) : c.contato.estado === "aguardando_ele" && c.contato.desde ? (
           <span className="text-xs text-muted">
-            ✓ mandei no {c.contato.canal} {relativeDays(c.contato.desde)}
+            {c.contato.canal === "fora"
+              ? `chamado por fora, sem verificação ${relativeDays(c.contato.desde)}`
+              : `✓ mandei no ${c.contato.canal} ${relativeDays(c.contato.desde)}`}
           </span>
         ) : null}
       </div>

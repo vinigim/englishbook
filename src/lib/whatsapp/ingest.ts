@@ -1,7 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { waJidPhone, waPhoneKey } from "@/lib/leads/phone";
 import { CODIGO_NA_MENSAGEM } from "@/app/derma-lux/janela-link";
-import type { NormalizedMessage } from "./provider";
+import type { AtualizacaoStatus, NormalizedMessage, StatusEnvio } from "./provider";
+import { contaComoEnviada, statusAvanca } from "./status";
 
 /**
  * Grava mensagens normalizadas no banco.
@@ -158,7 +159,10 @@ export async function ingestMessages(
       if (msg.pushName && /\p{L}/u.test(msg.pushName)) {
         g.pushName = msg.pushName;
       }
-    } else {
+    } else if (contaComoEnviada(msg.status)) {
+      // Mensagem com relógio (pendente) ou recusada (falhou) não é "mandei":
+      // não pode tirar o lead de "nunca abordado" nem contar no limite do dia.
+      // Quando o tique chegar, aplicarStatus() acerta o carimbo.
       g.ultimaSaida = maisRecente(g.ultimaSaida, msg.sentAt);
     }
 
@@ -262,23 +266,49 @@ export async function ingestMessages(
         media_mime: msg.mediaMime,
         sent_at: msg.sentAt,
         raw: msg.raw ?? null,
+        // Sempre presentes, mesmo nulos: num upsert em lote o PostgREST usa a
+        // união das colunas (ver needs_analysis acima).
+        status: msg.direction === "out" ? (msg.status ?? null) : null,
+        status_em: msg.direction === "out" && msg.status ? new Date().toISOString() : null,
       });
     }
   }
 
   // ignoreDuplicates faz o insert virar "on conflict do nothing": reprocessar
   // o mesmo evento é inofensivo, que é o que o webhook e o backfill precisam.
+  let semColunaStatus = false;
   for (const lote of emLotes(payloadMensagens, 500)) {
-    const { data, error } = await admin
-      .from("wa_messages")
-      .upsert(lote, {
-        onConflict: "provider,provider_message_id",
-        ignoreDuplicates: true,
-      })
-      .select("id");
+    const gravar = (linhas: Record<string, unknown>[]) =>
+      admin
+        .from("wa_messages")
+        .upsert(linhas, {
+          onConflict: "provider,provider_message_id",
+          ignoreDuplicates: true,
+        })
+        .select("id");
+
+    let { data, error } = await gravar(
+      semColunaStatus ? lote.map(semStatus) : lote,
+    );
+    // Sem a migração 0039 as colunas de status não existem. Não é motivo para
+    // perder a mensagem: grava sem elas, como antes.
+    if (error && !semColunaStatus && colunaStatusAusente(error.message)) {
+      semColunaStatus = true;
+      ({ data, error } = await gravar(lote.map(semStatus)));
+    }
 
     if (error) throw new Error(`falha ao gravar mensagens: ${error.message}`);
     resultado.mensagensGravadas += (data ?? []).length;
+  }
+
+  // A mesma mensagem pode voltar com um tique novo (o backfill relê o
+  // histórico, a conferência relê as recentes). O upsert acima não mexe em
+  // linha existente, então o status anda por aqui.
+  if (!semColunaStatus) {
+    const tiques = relevantes
+      .filter((m) => m.direction === "out" && m.status)
+      .map((m) => ({ providerMessageId: m.providerMessageId, status: m.status as StatusEnvio }));
+    if (tiques.length > 0) await aplicarStatus(admin, provider, tiques);
   }
 
   await registrarRespostasDeJanela(admin, grupos.values(), idPorChave);
@@ -423,4 +453,105 @@ function emLotes<T>(items: T[], size: number): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
   return out;
+}
+
+function semStatus(linha: Record<string, unknown>): Record<string, unknown> {
+  const { status: _s, status_em: _e, ...resto } = linha;
+  return resto;
+}
+
+function colunaStatusAusente(mensagem: string): boolean {
+  return /status(_em)?/.test(mensagem) && /column|coluna|schema cache/i.test(mensagem);
+}
+
+export type ResultadoStatus = {
+  /** Mensagens cujo status andou. */
+  atualizadas: number;
+  /** Mensagens que passaram a contar como enviadas (eram pendentes ou falhas). */
+  passaramAContar: number;
+};
+
+/**
+ * Aplica tiques novos a mensagens nossas já gravadas.
+ *
+ * O status só anda para a frente (entregue não volta a enviada). Quando uma
+ * mensagem que estava pendente ou falha passa a enviada ou entregue, o
+ * `last_outbound_at` do lead é acertado, porque a ingestão não o tinha
+ * contado.
+ *
+ * Mensagem que não está no banco é ignorada: o tique pode chegar antes da
+ * mensagem, e a mensagem chega com o próprio status.
+ */
+export async function aplicarStatus(
+  admin: SupabaseClient,
+  provider: string,
+  tiques: AtualizacaoStatus[],
+): Promise<ResultadoStatus> {
+  const resultado: ResultadoStatus = { atualizadas: 0, passaramAContar: 0 };
+  if (tiques.length === 0) return resultado;
+
+  // Vários tiques da mesma mensagem: vale o mais avançado.
+  const porId = new Map<string, StatusEnvio>();
+  for (const t of tiques) {
+    const atual = porId.get(t.providerMessageId) ?? null;
+    if (atual === null || statusAvanca(atual, t.status)) porId.set(t.providerMessageId, t.status);
+  }
+
+  type Linha = {
+    id: string;
+    provider_message_id: string;
+    status: StatusEnvio | null;
+    lead_id: string | null;
+    sent_at: string;
+  };
+  const linhas: Linha[] = [];
+  for (const lote of emLotes([...porId.keys()], 200)) {
+    const { data, error } = await admin
+      .from("wa_messages")
+      .select("id, provider_message_id, status, lead_id, sent_at")
+      .eq("provider", provider)
+      .eq("direction", "out")
+      .in("provider_message_id", lote);
+    if (error) {
+      console.error("[ingest] ler status:", error.message);
+      return resultado;
+    }
+    linhas.push(...((data ?? []) as Linha[]));
+  }
+
+  const idsPorStatus = new Map<StatusEnvio, string[]>();
+  const saidaPorLead = new Map<string, string>();
+  for (const l of linhas) {
+    const novo = porId.get(l.provider_message_id);
+    if (!novo || !statusAvanca(l.status, novo)) continue;
+    (idsPorStatus.get(novo) ?? idsPorStatus.set(novo, []).get(novo)!).push(l.id);
+    if (l.lead_id && !contaComoEnviada(l.status) && contaComoEnviada(novo)) {
+      resultado.passaramAContar += 1;
+      saidaPorLead.set(l.lead_id, maisRecente(saidaPorLead.get(l.lead_id) ?? null, l.sent_at)!);
+    }
+  }
+
+  const agora = new Date().toISOString();
+  for (const [status, ids] of idsPorStatus) {
+    for (const lote of emLotes(ids, 200)) {
+      const { error } = await admin
+        .from("wa_messages")
+        .update({ status, status_em: agora })
+        .in("id", lote);
+      if (error) console.error("[ingest] gravar status:", error.message);
+      else resultado.atualizadas += lote.length;
+    }
+  }
+
+  // Carimbo do lead: nunca anda para trás.
+  for (const [leadId, sentAt] of saidaPorLead) {
+    const { error } = await admin
+      .from("wa_leads")
+      .update({ last_outbound_at: sentAt })
+      .eq("id", leadId)
+      .or(`last_outbound_at.is.null,last_outbound_at.lt."${sentAt}"`);
+    if (error) console.error("[ingest] acertar última saída:", error.message);
+  }
+
+  return resultado;
 }

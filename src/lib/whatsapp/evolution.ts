@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { waPhoneKey } from "@/lib/leads/phone";
+import { statusDoWhatsApp, statusMaisAvancado } from "./status";
 import {
   isGroupJid,
   isLidJid,
@@ -14,6 +15,8 @@ import {
   type WaMessageType,
   type WebhookRequest,
   type WhatsAppProvider,
+  type AtualizacaoStatus,
+  type StatusEnvio,
 } from "./provider";
 
 /**
@@ -201,7 +204,21 @@ export type EvolutionRawMessage = {
   message?: EvolutionMessageContent;
   messageTimestamp?: number | string;
   messageType?: string;
+  /** Status de quando o evento foi gerado ("SERVER_ACK", "DELIVERY_ACK"…). */
+  status?: string | number;
+  /** Os tiques que chegaram depois, como a Evolution guarda no histórico. */
+  MessageUpdate?: { status?: string | number }[];
 };
+
+/** O status mais avançado que a mensagem crua conhece. Só para mensagem nossa. */
+function statusDaMensagem(raw: EvolutionRawMessage): StatusEnvio | null {
+  if (!raw.key?.fromMe) return null;
+  const atualizacoes = Array.isArray(raw.MessageUpdate) ? raw.MessageUpdate : [];
+  return statusMaisAvancado([
+    statusDoWhatsApp(raw.status),
+    ...atualizacoes.map((u) => statusDoWhatsApp(u?.status)),
+  ]);
+}
 
 /**
  * Qual JID identifica o interlocutor.
@@ -254,6 +271,7 @@ export function normalizeOne(
     pushName: str(raw.pushName),
     isGroup: isGroupJid(remoteJid),
     sentAt: toIsoDate(raw.messageTimestamp),
+    status: statusDaMensagem(raw),
     raw,
   };
 }
@@ -288,6 +306,7 @@ export function normalizeComTelefone(
     pushName: str(raw.pushName),
     isGroup: isGroupJid(remoteJid),
     sentAt: toIsoDate(raw.messageTimestamp),
+    status: statusDaMensagem(raw),
     raw,
   };
 }
@@ -404,6 +423,29 @@ function cruzarPorNome(
 }
 
 /** O campo `data` pode vir como objeto único ou como array, conforme a versão. */
+/**
+ * Tiques de um evento "messages.update". A Evolution v2 manda
+ * `{ keyId, status, fromMe, … }`; versões antigas mandavam
+ * `[{ key: { id }, update: { status } }]`. Aceita os dois, um ou vários.
+ */
+function atualizacoesDe(data: unknown): AtualizacaoStatus[] {
+  const lista = Array.isArray(data) ? data : data != null ? [data] : [];
+  const saida: AtualizacaoStatus[] = [];
+  for (const item of lista) {
+    const d = obj(item);
+    if (!d) continue;
+    const key = obj(d.key);
+    const update = obj(d.update);
+    const id = str(d.keyId) ?? str(key?.id);
+    const fromMe = d.fromMe ?? key?.fromMe;
+    // Tique de mensagem recebida (nós lemos a dele) não diz nada sobre envio.
+    if (!id || fromMe === false) continue;
+    const status = statusDoWhatsApp(d.status ?? update?.status);
+    if (status) saida.push({ providerMessageId: id, status });
+  }
+  return saida;
+}
+
 export function asArray(data: unknown): EvolutionRawMessage[] {
   if (Array.isArray(data)) return data as EvolutionRawMessage[];
   if (data && typeof data === "object") return [data as EvolutionRawMessage];
@@ -538,8 +580,17 @@ export function createEvolutionProvider(): WhatsAppProvider {
       if (!p) return null;
 
       const evento = str(p.event);
-      // Só mensagens interessam. Status de entrega, presença e afins são ruído.
+      // Só mensagens interessam. Presença, contatos e afins são ruído.
       if (evento && !evento.startsWith("messages.")) return null;
+
+      // Tique novo (enviada, entregue, falhou): um id por mensagem e status,
+      // para o mesmo tique reenviado não ser processado duas vezes.
+      if (evento === "messages.update") {
+        const tiques = atualizacoesDe(p.data);
+        if (tiques.length === 0) return null;
+        const chave = tiques.map((t) => `${t.providerMessageId}:${t.status}`).join(",");
+        return `upd:${chave.slice(0, 200)}`;
+      }
 
       const mensagens = asArray(p.data);
       const ids = mensagens
@@ -551,9 +602,18 @@ export function createEvolutionProvider(): WhatsAppProvider {
       return ids.length === 1 ? ids[0] : `batch:${ids.join(",").slice(0, 200)}`;
     },
 
+    statusUpdates(payload: unknown): AtualizacaoStatus[] {
+      const p = obj(payload);
+      if (!p || str(p.event) !== "messages.update") return [];
+      return atualizacoesDe(p.data);
+    },
+
     normalizeInbound(payload: unknown): NormalizedMessage[] {
       const p = obj(payload);
       if (!p) return [];
+      // Um tique não é mensagem nova: sem isto, um update que trouxesse `key`
+      // poderia ser gravado como mensagem.
+      if (str(p.event) === "messages.update") return [];
       return asArray(p.data)
         .map(normalizeOne)
         .filter((m): m is NormalizedMessage => m !== null);

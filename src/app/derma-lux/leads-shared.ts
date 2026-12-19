@@ -157,15 +157,13 @@ export type EstadoContato = {
   estado: "nunca_abordado" | "devo_responder" | "aguardando_ele";
   /** Quando a bola passou de lado. Nulo em "nunca abordado". */
   desde: string | null;
-  /** Por onde saiu a última mensagem nossa. Nulo quando não saiu nenhuma. */
-  canal: "whatsapp" | "instagram" | null;
+  /**
+   * Por onde saiu a última mensagem nossa. Nulo quando não saiu nenhuma.
+   * "fora" é a marca "Já chamei por fora": conta para a cadência, mas nenhuma
+   * mensagem passou pelo WhatsApp do Radar para confirmar.
+   */
+  canal: "whatsapp" | "instagram" | "fora" | null;
 };
-
-function maisRecenteIso(a: string | null, b: string | null): string | null {
-  if (!a) return b;
-  if (!b) return a;
-  return new Date(a).getTime() >= new Date(b).getTime() ? a : b;
-}
 
 export function estadoContato(
   lead: Pick<
@@ -173,45 +171,43 @@ export function estadoContato(
     "last_inbound_at" | "last_outbound_at" | "instagram_sent_at" | "status" | "contato_fora_em"
   >,
 ): EstadoContato {
-  const { last_inbound_at, instagram_sent_at } = lead;
-  // "Já chamei por fora" (0036): mensagem mandada por outro celular ou
-  // ligação. Vale como saída pelo WhatsApp, que é por onde ela vai na prática,
-  // e a cadência conta a partir dela. Sem isto, o lead chamado por outro
-  // aparelho seguia "nunca abordado" e voltava à fila no dia seguinte.
-  const last_outbound_at = maisRecenteIso(lead.last_outbound_at, lead.contato_fora_em ?? null);
+  const { last_inbound_at } = lead;
+  // As saídas por canal. "Já chamei por fora" (0036) é mensagem mandada por
+  // outro celular ou ligação: a cadência conta a partir dela, mas ela aparece
+  // como "por fora, sem verificação", e não como mensagem do WhatsApp, porque
+  // o Radar nunca viu essa mensagem.
+  type Saida = { canal: "whatsapp" | "fora" | "instagram"; desde: string };
+  const saidas: Saida[] = [];
+  if (lead.last_outbound_at) saidas.push({ canal: "whatsapp", desde: lead.last_outbound_at });
+  if (lead.contato_fora_em) saidas.push({ canal: "fora", desde: lead.contato_fora_em });
+  if (lead.instagram_sent_at) saidas.push({ canal: "instagram", desde: lead.instagram_sent_at });
 
-  // Ele falou por último: a bola é nossa. Mesma regra de sempre, agora num
-  // lugar só — ela estava copiada na lista, no priorityScore e no prompt da IA.
-  //
-  // "Por último" compara com a nossa saída mais recente por QUALQUER canal.
-  // Com o direct sincronizado, a resposta dele pelo Instagram cai em
-  // last_inbound_at e a nossa em instagram_sent_at; olhando só o WhatsApp, o
-  // lead ficaria em "Devo responder" mesmo depois de respondido no direct.
-  const nossaUltima = [last_outbound_at, instagram_sent_at]
-    .filter((d): d is string => d != null)
-    .map((d) => new Date(d).getTime());
+  // A mais recente; no empate, vale a ordem acima (WhatsApp verificado antes).
+  let ultimaNossa: Saida | null = null;
+  for (const s of saidas) {
+    if (!ultimaNossa || new Date(s.desde).getTime() > new Date(ultimaNossa.desde).getTime()) {
+      ultimaNossa = s;
+    }
+  }
+
+  // Ele falou por último: a bola é nossa. "Por último" compara com a nossa
+  // saída mais recente por QUALQUER canal: com o direct sincronizado, a
+  // resposta dele pelo Instagram cai em last_inbound_at e a nossa em
+  // instagram_sent_at; olhando só o WhatsApp, o lead ficaria em "Devo
+  // responder" mesmo depois de respondido no direct.
   if (
     last_inbound_at != null &&
-    (nossaUltima.length === 0 ||
-      new Date(last_inbound_at).getTime() > Math.max(...nossaUltima))
+    (ultimaNossa === null ||
+      new Date(last_inbound_at).getTime() > new Date(ultimaNossa.desde).getTime())
   ) {
     return { estado: "devo_responder", desde: last_inbound_at, canal: null };
   }
 
   // Saímos por algum canal: vale a saída mais recente, porque é ela que diz há
   // quanto tempo ele está devendo resposta.
-  const saida =
-    last_outbound_at && instagram_sent_at
-      ? new Date(last_outbound_at) >= new Date(instagram_sent_at)
-        ? ({ desde: last_outbound_at, canal: "whatsapp" } as const)
-        : ({ desde: instagram_sent_at, canal: "instagram" } as const)
-      : last_outbound_at
-        ? ({ desde: last_outbound_at, canal: "whatsapp" } as const)
-        : instagram_sent_at
-          ? ({ desde: instagram_sent_at, canal: "instagram" } as const)
-          : null;
-
-  if (saida) return { estado: "aguardando_ele", ...saida };
+  if (ultimaNossa) {
+    return { estado: "aguardando_ele", desde: ultimaNossa.desde, canal: ultimaNossa.canal };
+  }
 
   // O dono disse que já fala com ele (ou que é cliente): então não é "nunca
   // abordado", mesmo sem mensagem registrada — a conversa pode ter sido por
