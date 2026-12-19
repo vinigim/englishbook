@@ -194,7 +194,10 @@ export type LinhaFila = {
  */
 export type SaidasPorLead = Map<string, string[]>;
 
-/** Sábado ou domingo em São Paulo: sem fila (o dono trabalha leads só em dias úteis). */
+/**
+ * Sábado ou domingo em São Paulo. Até 19/12 era o dia sem fila; agora a fila
+ * sai todos os dias, e isto fica para quem precisar saber o dia da semana.
+ */
 export function fimDeSemanaSP(agora: Date = new Date()): boolean {
   const dia = agora.toLocaleDateString("en-US", { timeZone: "America/Sao_Paulo", weekday: "short" });
   return dia === "Sat" || dia === "Sun";
