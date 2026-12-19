@@ -81,8 +81,10 @@ import { JuntarLead } from "./JuntarLead";
 import { NumeroErrado } from "./NumeroErrado";
 import { MotivoDescarte } from "./MotivoDescarte";
 import { RetomarDepois } from "./RetomarDepois";
+import { ProximaAcao } from "./ProximaAcao";
 import { linkDoPerfil, origemDoPerfil } from "@/lib/leads/troca-telefone";
 import { urlDoRadar } from "../filtros-radar";
+import { emNegociacaoQuente } from "../../../fila-do-dia";
 
 const TEMPERATURE_VARIANT: Record<
   EffectiveTemperature,
@@ -996,7 +998,15 @@ export function LeadDetailClient({
               ) : null}
 
               {situacao !== "descartado" ? (
-                <RetomarDepois leadId={lead.id} atual={lead.snoozed_until} />
+                <>
+                  <ProximaAcao
+                    leadId={lead.id}
+                    proximaAcao={lead.proxima_acao ?? null}
+                    responsavel={lead.responsavel ?? null}
+                    obs={lead.obs_curta ?? null}
+                  />
+                  <RetomarDepois leadId={lead.id} atual={lead.snoozed_until} />
+                </>
               ) : null}
             </div>
 
@@ -1204,6 +1214,13 @@ export function LeadDetailClient({
               className="w-full px-3 py-2 text-base sm:text-sm bg-paper border border-line focus:border-ink focus:outline-none resize-y"
             />
 
+            {emNegociacaoQuente({ lead, analysis, rentals: null }) ? (
+              <p className="text-xs text-accent font-medium mt-1">
+                Negociação quente: mande o próximo passo da conversa, não
+                mensagem de apresentação ou pitch genérico.
+                {lead.proxima_acao ? ` Próxima ação anotada: ${lead.proxima_acao}.` : ""}
+              </p>
+            ) : null}
             {repetida ? (
               <p className="text-xs text-accent mt-1">
                 Esta mensagem é igual a uma já enviada a este lead em{" "}

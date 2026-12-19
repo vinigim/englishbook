@@ -103,7 +103,12 @@ export type Lead = {
   /** Marcado pelo dono. Prevalece sobre a leitura da IA. Nulo = seguir a IA. */
   temperature_manual: EffectiveTemperature | null;
   needs_analysis: boolean;
+  /** Data de retomada: até ela, fora do pitch; no dia, volta à Fila do dia. */
   snoozed_until: string | null;
+  /** Próxima ação, responsável e observação curta (0041). */
+  proxima_acao?: string | null;
+  responsavel?: string | null;
+  obs_curta?: string | null;
   archived: boolean;
   created_at: string;
   updated_at: string;

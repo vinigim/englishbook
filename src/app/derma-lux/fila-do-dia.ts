@@ -28,6 +28,7 @@ import { acharDuplicados } from "@/lib/leads/duplicados";
 export const SECOES = [
   "responder",
   "quentes",
+  "retomada",
   "retomar",
   "primeiro_whatsapp",
   "primeiro_instagram",
@@ -39,6 +40,7 @@ export type Secao = (typeof SECOES)[number];
 export const SECAO_LABEL: Record<Secao, string> = {
   responder: "Responder",
   quentes: "Quentes",
+  retomada: "Retomada marcada para hoje",
   retomar: "Retomar contato",
   primeiro_whatsapp: "Primeiro contato pelo WhatsApp",
   primeiro_instagram: "Primeiro contato pelo Instagram",
@@ -49,6 +51,7 @@ export const SECAO_LABEL: Record<Secao, string> = {
 export const SECAO_DICA: Record<Secao, string> = {
   responder: "Ele falou por último. Os mais recentes primeiro.",
   quentes: "Cada um precisa de um próximo passo marcado.",
+  retomada: "A data de retomada chegou. Faça a próxima ação anotada na ficha.",
   retomar:
     "Sem resposta, e já é dia da próxima mensagem. Abra a ficha e gere a mensagem. Depois da despedida o lead sai da fila sozinho.",
   primeiro_whatsapp: "Não passe de uns 20 contatos novos por dia no WhatsApp.",
@@ -475,6 +478,25 @@ export function montarFila(
     .sort(porPrioridade)
     .map(pega);
 
+  // 2b. Retomadas vencidas: a data de retomada chegou (nos últimos 30 dias)
+  // e nada nosso saiu depois dela. Entram aqui mesmo com a cadência
+  // esgotada: foi o dono quem marcou a data. Quem disse "não" fica fora.
+  const limiteRetomada = agora.getTime() - 30 * 86_400_000;
+  const retomada = vivos
+    .filter(livre)
+    .filter((l) => {
+      const quando = l.lead.snoozed_until ? new Date(l.lead.snoozed_until).getTime() : NaN;
+      if (Number.isNaN(quando) || quando > agora.getTime() || quando < limiteRetomada) return false;
+      const saida = ultimaSaida(l.lead);
+      return !saida || new Date(saida).getTime() < quando;
+    })
+    .filter((l) => !disseNao(l))
+    .sort((a, b) => String(a.lead.snoozed_until).localeCompare(String(b.lead.snoozed_until)))
+    .map((l) => ({
+      ...pega(l),
+      etapa: l.lead.proxima_acao?.trim().slice(0, 60) || "retomar",
+    }));
+
   // 3. Retomar: a última palavra foi nossa, ele nunca respondeu depois, e já
   // venceu a próxima mensagem da cadência. A etapa sai do número de toques
   // sem resposta, não dos dias. Depois do 4º toque o lead sai daqui. Cliente
@@ -553,6 +575,7 @@ export function montarFila(
     secoes: {
       responder,
       quentes,
+      retomada,
       retomar,
       primeiro_whatsapp: primeiroWhatsapp,
       primeiro_instagram: primeiroInstagram,
@@ -637,6 +660,7 @@ export function resumoTexto(fila: FilaDoDia): string {
   const partes = [
     `responder ${n("responder")}`,
     `quentes ${n("quentes")}`,
+    ...(n("retomada") ? [`retomadas ${n("retomada")}`] : []),
     `retomar ${n("retomar")}`,
     `primeiro contato ${n("primeiro_whatsapp")} WhatsApp + ${n("primeiro_instagram")} Instagram`,
   ];
