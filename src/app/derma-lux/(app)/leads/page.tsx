@@ -128,6 +128,12 @@ export default async function LeadsPage() {
               Conversas não identificadas
             </Link>
             <Link
+              href="/derma-lux/leads/qualidade"
+              className="text-sm text-muted hover:text-ink underline transition-colors"
+            >
+              Qualidade dos dados
+            </Link>
+            <Link
               href="/derma-lux/leads/duplicados"
               className="text-sm text-muted hover:text-ink underline transition-colors"
             >

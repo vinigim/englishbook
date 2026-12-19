@@ -9,6 +9,7 @@ import {
 import type { Lead, LeadAnalysis, LeadRentals } from "./leads-types";
 import { instagramDoLead, leadDisplayName } from "./leads-shared";
 import { acharDuplicados } from "@/lib/leads/duplicados";
+import { precisaValidar } from "@/lib/leads/qualidade";
 
 /**
  * Fila do dia: o trabalho de leads de hoje, montado às 6h (cron) e guardado em
@@ -396,6 +397,13 @@ export function montarFila(
       const e = estadoContato(l.lead);
       return e.estado === "aguardando_ele" && e.canal !== null;
     })
+    // Celular ou @ de média confiança só volta a ser usado depois do aprovar
+    // do dono (tela "Qualidade dos dados").
+    .filter((l) => {
+      const canal = estadoContato(l.lead).canal;
+      if (canal === "instagram") return !precisaValidar(l.lead, "instagram");
+      return !precisaValidar(l.lead, "celular");
+    })
     .map((l) => ({ l, prox: proximoToque(l.lead, saidasPorLead.get(l.lead.id), agora) }))
     .filter((x): x is { l: LinhaFila; prox: NonNullable<typeof x.prox> } => x.prox !== null)
     .sort((a, b) => b.prox.diasDoPrimeiro - a.prox.diasDoPrimeiro)
@@ -414,7 +422,9 @@ export function montarFila(
   const primeiroWhatsapp: ItemFila[] = [];
   for (const l of nunca) {
     if (primeiroWhatsapp.length >= META_PRIMEIRO_WHATSAPP) break;
-    if (temWhatsApp(l.lead) === true && livre(l)) primeiroWhatsapp.push(pega(l));
+    if (temWhatsApp(l.lead) === true && !precisaValidar(l.lead, "celular") && livre(l)) {
+      primeiroWhatsapp.push(pega(l));
+    }
   }
   const primeiroInstagram: ItemFila[] = [];
   for (const l of nunca) {
@@ -423,6 +433,7 @@ export function montarFila(
       temWhatsApp(l.lead) === false &&
       instagramDoLead(l.lead) &&
       !l.lead.instagram_sent_at &&
+      !precisaValidar(l.lead, "instagram") &&
       livre(l)
     ) {
       primeiroInstagram.push(pega(l));
