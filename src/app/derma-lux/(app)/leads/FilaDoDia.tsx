@@ -9,7 +9,6 @@ import {
   ALERTA_INSTAGRAM,
   ALERTA_WHATSAPP_NOVOS,
   contarNuncaAbordados,
-  fimDeSemanaSP,
   LIMITE_INSTAGRAM,
   LIMITE_WHATSAPP_NOVOS,
   MOTIVO_SAIDA_LABEL,
@@ -93,19 +92,6 @@ export function FilaDoDia({
   }, [secoes]);
 
   const nunca = useMemo(() => contarNuncaAbordados(rows), [rows]);
-
-  if (!fila && fimDeSemanaSP()) {
-    return (
-      <div className="mb-6 border border-line bg-paper p-4">
-        <p className="font-display text-lg text-ink tracking-tight">Fila do dia</p>
-        <p className="text-sm text-muted mt-1">
-          Fim de semana: sem fila. A de segunda é montada às 6h e já inclui o que
-          chegar até lá.
-        </p>
-        {limites ? <LimitesDoDia limites={limites} /> : null}
-      </div>
-    );
-  }
 
   if (!fila) {
     return (
