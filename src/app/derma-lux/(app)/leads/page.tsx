@@ -139,6 +139,12 @@ export default async function LeadsPage() {
             >
               Possíveis duplicados
             </Link>
+            <Link
+              href="/derma-lux/leads/qualidade"
+              className="text-sm text-muted hover:text-ink underline transition-colors"
+            >
+              Qualidade dos dados
+            </Link>
           </div>
           <InboxActions pendentes={pending} />
         </div>

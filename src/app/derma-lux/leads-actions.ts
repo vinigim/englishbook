@@ -1313,3 +1313,77 @@ export async function salvarCidadeEspecialidade(
   revalidateLead(id);
   return { ok: true, cidadeReconhecida: city ? resolverCidade(city, uf || null) !== null : undefined };
 }
+
+/**
+ * Validação de um celular ou Instagram de média confiança (0040).
+ *
+ * Aprovar libera o dado para a Fila do dia. Rejeitar tira o canal sem apagar
+ * nada: o celular vira "número errado" (o Instagram continua valendo), e o
+ * @ sai do campo e fica guardado em `extra` ("Instagram rejeitado"), para
+ * dar para desfazer. `null` desfaz a decisão e devolve o que foi tirado.
+ */
+export async function validarDado(
+  id: string,
+  campo: "celular" | "instagram",
+  decisao: "aprovado" | "rejeitado" | null,
+): Promise<ActionResult> {
+  const supabase = await requireSupabase();
+  if (!supabase) return { ok: false, error: "Sessão expirada. Entre novamente." };
+  if (!idSchema.safeParse(id).success) return { ok: false, error: "ID inválido." };
+  if (campo !== "celular" && campo !== "instagram") return { ok: false, error: "Campo inválido." };
+  if (decisao !== null && decisao !== "aprovado" && decisao !== "rejeitado") {
+    return { ok: false, error: "Decisão inválida." };
+  }
+
+  const { data: atual, error: erroLer } = await supabase
+    .from("wa_leads")
+    .select("instagram, extra, validacao_celular, validacao_instagram")
+    .eq("id", id)
+    .maybeSingle();
+  if (erroLer || !atual) {
+    return {
+      ok: false,
+      error: /validacao_/.test(erroLer?.message ?? "")
+        ? "Falta rodar a migração 0040 no Supabase."
+        : (erroLer?.message ?? "Lead não encontrado."),
+    };
+  }
+
+  const agora = new Date().toISOString();
+  const mudanca: Record<string, unknown> = { validado_em: decisao ? agora : null };
+
+  if (campo === "celular") {
+    mudanca.validacao_celular = decisao;
+    // Rejeitar o celular é o "número errado" de sempre: sai do WhatsApp e
+    // mantém o Instagram. Desfazer a rejeição devolve o número.
+    if (decisao === "rejeitado") mudanca.numero_errado_em = agora;
+    else if (atual.validacao_celular === "rejeitado") mudanca.numero_errado_em = null;
+  } else {
+    mudanca.validacao_instagram = decisao;
+    const extra = { ...((atual.extra as Record<string, unknown> | null) ?? {}) };
+    if (decisao === "rejeitado" && atual.instagram) {
+      extra["Instagram rejeitado"] = atual.instagram;
+      mudanca.instagram = null;
+      mudanca.extra = extra;
+    } else if (decisao !== "rejeitado" && atual.validacao_instagram === "rejeitado") {
+      const guardado = extra["Instagram rejeitado"];
+      if (typeof guardado === "string" && guardado) mudanca.instagram = guardado;
+      delete extra["Instagram rejeitado"];
+      mudanca.extra = extra;
+    }
+  }
+
+  const { error } = await supabase.from("wa_leads").update(mudanca).eq("id", id);
+  if (error) {
+    return {
+      ok: false,
+      error: /validacao_|validado_em/.test(error.message)
+        ? "Falta rodar a migração 0040 no Supabase."
+        : error.message,
+    };
+  }
+
+  revalidateLead(id);
+  revalidatePath("/derma-lux/leads/qualidade");
+  return { ok: true };
+}

@@ -76,6 +76,7 @@ import { pareceRespostaAutomatica } from "@/lib/leads/resposta-automatica";
 import { chamadoHoje, mensagemJaEnviada } from "@/lib/leads/contato-hoje";
 import { BuscarInstagram } from "./BuscarInstagram";
 import { CidadeEspecialidade } from "./CidadeEspecialidade";
+import { OrigemDosDados } from "./OrigemDosDados";
 import { InstagramNaoEncontrado } from "./InstagramNaoEncontrado";
 import { TrocarTelefone } from "./TrocarTelefone";
 import { JuntarLead } from "./JuntarLead";
@@ -751,6 +752,7 @@ export function LeadDetailClient({
               cidade={lead.city}
               uf={lead.uf}
             />
+            <OrigemDosDados lead={lead} />
             <p className="text-muted text-xs">
               Origem: {lead.source} · última mensagem{" "}
               {relativeDays(lead.last_message_at)}
