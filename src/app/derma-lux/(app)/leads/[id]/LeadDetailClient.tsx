@@ -1460,22 +1460,6 @@ export function LeadDetailClient({
   );
 }
 
-/** "19/12 às 14:32", no horário de São Paulo. */
-function dataHora(iso: string): string {
-  const d = new Date(iso);
-  const dia = d.toLocaleDateString("pt-BR", {
-    timeZone: "America/Sao_Paulo",
-    day: "2-digit",
-    month: "2-digit",
-  });
-  const hora = d.toLocaleTimeString("pt-BR", {
-    timeZone: "America/Sao_Paulo",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  return `${dia} às ${hora}`;
-}
-
 function MessageBubble({ msg }: { msg: WaMessage }) {
   const daEmpresa = msg.direction === "out";
   const texto = msg.body ?? msg.caption ?? "";
@@ -1538,4 +1522,20 @@ function MessageBubble({ msg }: { msg: WaMessage }) {
       </div>
     </li>
   );
+}
+
+/** "19/12 às 14:32", no horário de São Paulo. */
+function dataHora(iso: string): string {
+  const d = new Date(iso);
+  const dia = d.toLocaleDateString("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    day: "2-digit",
+    month: "2-digit",
+  });
+  const hora = d.toLocaleTimeString("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return `${dia} às ${hora}`;
 }
