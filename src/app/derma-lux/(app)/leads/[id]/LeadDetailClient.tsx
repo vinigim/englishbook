@@ -35,6 +35,7 @@ import {
 } from "@/lib/leads/apresentacao";
 import { copiarNaHora } from "@/lib/copiar";
 import { cn } from "@/lib/utils";
+import { STATUS_ROTULO } from "@/lib/whatsapp/status";
 import { toWhatsAppNumber } from "../../../shared";
 import {
   ajustarSaudacao,
@@ -1324,7 +1325,7 @@ export function LeadDetailClient({
                 {lead.contato_fora_em ? (
                   <>
                     <Badge variant="success" className="whitespace-nowrap">
-                      ✓ chamado por fora
+                      ✓ chamado por fora · sem verificação
                     </Badge>
                     <span className="text-xs text-muted">{relativeDays(lead.contato_fora_em)}</span>
                     <button
@@ -1445,6 +1446,14 @@ export function LeadDetailClient({
   );
 }
 
+/** Os tiques do WhatsApp, em texto: o título traz a explicação. */
+const STATUS_TIQUE: Record<NonNullable<WaMessage["status"]>, string> = {
+  pendente: "🕓 pendente",
+  enviada: "✓ enviada",
+  entregue: "✓✓ entregue",
+  falhou: "⚠ falhou",
+};
+
 function MessageBubble({ msg }: { msg: WaMessage }) {
   const daEmpresa = msg.direction === "out";
   const texto = msg.body ?? msg.caption ?? "";
@@ -1503,6 +1512,15 @@ function MessageBubble({ msg }: { msg: WaMessage }) {
             minute: "2-digit",
           })}
           {msg.provider === "instagram" ? " · Instagram" : null}
+          {daEmpresa && msg.status ? (
+            <span
+              title={STATUS_ROTULO[msg.status]}
+              className={cn("ml-1", msg.status === "falhou" ? "text-paper font-medium" : null)}
+            >
+              {" · "}
+              {STATUS_TIQUE[msg.status]}
+            </span>
+          ) : null}
         </p>
       </div>
     </li>

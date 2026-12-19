@@ -229,6 +229,18 @@ async function checarMensagensNovas(
         ok: erros.length === 0,
         detalhe: erros.length === 0 ? (w?.url ?? "") : erros.join("; "),
       });
+      // Sem MESSAGES_UPDATE os tiques de entrega não chegam ao vivo: a
+      // mensagem fica "enviada" até a próxima conferência com o WhatsApp.
+      if (w?.url && w.eventos.length > 0) {
+        const temTiques = w.eventos.includes("MESSAGES_UPDATE");
+        etapas.push({
+          nome: "Tiques de entrega chegam ao vivo",
+          ok: temTiques,
+          detalhe: temTiques
+            ? "MESSAGES_UPDATE marcado"
+            : "marque o evento MESSAGES_UPDATE no webhook da Evolution; até lá, o status de entrega só atualiza no botão Conferir com o WhatsApp",
+        });
+      }
       if (erros.length > 0) {
         problemas.push(
           "Mensagens novas não chegam sozinhas: corrija o webhook na Evolution (URL https://<seu-app>/api/whatsapp/webhook?s=<WHATSAPP_WEBHOOK_SECRET>, evento MESSAGES_UPSERT, \"Webhook by events\" desligado).",
