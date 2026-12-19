@@ -52,4 +52,16 @@ export type ImportReport = {
   /** Trocas que não deu para fazer, com o motivo; a linha seguiu como lead novo/atualizado. */
   avisos: { linha: number; motivo: string }[];
   invalidos: { linha: number; telefone: string; motivo: string }[];
+  /**
+   * Linhas novas que parecem um lead que já existe com outro telefone (mesmo
+   * Instagram, ou mesmo nome na mesma cidade). Não foram gravadas, a não ser
+   * que a importação tenha sido refeita com "importar mesmo assim".
+   */
+  duplicados?: {
+    linha: number;
+    nome: string;
+    motivo: "instagram" | "nome_cidade";
+    existente: { id: string; nome: string };
+    importado: boolean;
+  }[];
 };

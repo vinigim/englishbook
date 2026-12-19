@@ -25,7 +25,7 @@ export type GrupoDup = {
   motivos: MotivoDup[];
 };
 
-function chaveNome(nome: string): string | null {
+export function chaveNome(nome: string): string | null {
   const k = nome
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
@@ -36,14 +36,32 @@ function chaveNome(nome: string): string | null {
   return k.length >= 8 && k.includes(" ") ? k : null;
 }
 
-function chaveTelefone(telefone: string | null): string | null {
+export function chaveTelefone(telefone: string | null): string | null {
   const d = (telefone ?? "").replace(/\D/g, "");
   return d.length >= 10 ? d.slice(-8) : null;
 }
 
-function chaveInstagram(handle: string | null): string | null {
+export function chaveInstagram(handle: string | null): string | null {
   const h = (handle ?? "").trim().replace(/^@/, "").toLowerCase();
   return h.length >= 3 ? h : null;
+}
+
+/**
+ * Nome + cidade: o sinal da importação. Nome sozinho junta homônimos de
+ * cidades diferentes; com a cidade, só a mesma pessoa ou clínica.
+ */
+export function chaveNomeCidade(nome: string | null, cidade: string | null): string | null {
+  // "Dra. Ana Souza" e "Ana Souza" são a mesma pessoa.
+  const semTitulo = (nome ?? "").replace(/^\s*(dr|dra|doutor|doutora)\.?\s+/i, "");
+  const n = semTitulo ? chaveNome(semTitulo) : null;
+  const c = (cidade ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s*[-/(].*$/, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  return n && c ? `${n}|${c}` : null;
 }
 
 export function acharDuplicados(leads: LeadDup[]): GrupoDup[] {

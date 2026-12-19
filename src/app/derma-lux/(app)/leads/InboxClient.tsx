@@ -208,7 +208,7 @@ function instagramArroba(lead: LeadInboxRow["lead"]): string | null {
   return handle ? `@${handle}` : null;
 }
 
-const CANAL_LABEL = { whatsapp: "WhatsApp", instagram: "Instagram" } as const;
+const CANAL_LABEL = { whatsapp: "WhatsApp", instagram: "Instagram", fora: "por fora" } as const;
 
 /** O chip e o estado têm nomes diferentes porque o chip é mais antigo que o estado. */
 const ESTADO_DO_FILTRO = {
@@ -872,6 +872,10 @@ function LeadRow({ row }: { row: LeadInboxRow }) {
           {contato.estado === "devo_responder" ? (
             <Badge variant="warning" className="whitespace-nowrap">
               {respostaAutomatica(row) ? "resposta automática" : "responder ele"}
+            </Badge>
+          ) : contato.estado === "aguardando_ele" && contato.canal === "fora" ? (
+            <Badge variant="neutral" className="whitespace-nowrap">
+              chamado por fora, sem verificação {relativeDays(contato.desde)}
             </Badge>
           ) : contato.estado === "aguardando_ele" && contato.canal ? (
             <Badge variant="success" className="whitespace-nowrap">

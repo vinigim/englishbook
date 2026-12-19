@@ -9,6 +9,23 @@
 
 export type WaDirection = "in" | "out";
 
+/**
+ * Onde está uma mensagem NOSSA, pelos tiques do WhatsApp. Mensagem recebida
+ * não tem status.
+ *
+ *  - pendente: relógio no celular, ainda não saiu
+ *  - enviada:  um tique, o servidor do WhatsApp recebeu
+ *  - entregue: dois tiques (ou lida), chegou no aparelho do lead
+ *  - falhou:   o WhatsApp recusou o envio
+ */
+export type StatusEnvio = "pendente" | "enviada" | "entregue" | "falhou";
+
+/** Mudança de status de uma mensagem já gravada (evento "messages.update"). */
+export type AtualizacaoStatus = {
+  providerMessageId: string;
+  status: StatusEnvio;
+};
+
 export type WaMessageType =
   | "text"
   | "image"
@@ -41,6 +58,8 @@ export type NormalizedMessage = {
   pushName: string | null;
   isGroup: boolean;
   sentAt: string; // ISO
+  /** Só em mensagem nossa, quando o provedor informa. */
+  status?: StatusEnvio | null;
   raw: unknown;
 };
 
@@ -151,6 +170,12 @@ export interface WhatsAppProvider {
 
   /** Um payload pode trazer de 0 a N mensagens. */
   normalizeInbound(payload: unknown): NormalizedMessage[];
+
+  /**
+   * Mudanças de status (tiques) que vieram no webhook. Opcional: provedor sem
+   * isso só tem o status de quando a mensagem foi gravada.
+   */
+  statusUpdates?(payload: unknown): AtualizacaoStatus[];
 
   /**
    * As mensagens do mesmo payload que só têm LID e ficaram de fora de

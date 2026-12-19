@@ -334,6 +334,90 @@ function chavesDeDuplicado(linhas: LinhaFila[]): Map<string, string> {
   return chave;
 }
 
+/**
+ * Por que este lead não pode receber pitch genérico (primeiro contato ou
+ * mensagem da cadência), ou null. Regras do dono:
+ *
+ *  - retomada_futura: "no momento não" com data de retomada (`snoozed_until`).
+ *    Continua na base e volta sozinho quando a data chegar;
+ *  - ja_locou: cliente que já locou não recebe apresentação. Vale também
+ *    quando o duplicado dele (mesmo @, telefone ou nome) é quem locou;
+ *  - nao_claro: "não" claro (a IA recomendou descartar ou marcou perdido), ou
+ *    o duplicado dele foi descartado;
+ *  - negociacao_quente: quente, ou em negociação ou agendamento. Esse lead
+ *    pede o próximo passo da conversa, não pitch: ele vai para "Quentes";
+ *  - grupo_abordado: o duplicado dele já recebeu mensagem nossa. A mesma
+ *    clínica não recebe a apresentação duas vezes por números diferentes.
+ */
+export type BloqueioPitch =
+  | "retomada_futura"
+  | "ja_locou"
+  | "nao_claro"
+  | "negociacao_quente"
+  | "grupo_abordado";
+
+export const BLOQUEIO_PITCH_LABEL: Record<BloqueioPitch, string> = {
+  retomada_futura: "retomada marcada para depois",
+  ja_locou: "já locou",
+  nao_claro: "disse não",
+  negociacao_quente: "negociação quente",
+  grupo_abordado: "duplicado já abordado",
+};
+
+type SinaisDoGrupo = { locou: boolean; disseNao: boolean; abordado: Set<string> };
+
+function disseNao(l: LinhaFila): boolean {
+  return (
+    situacaoEfetiva(l.lead, l.rentals) === "descartado" ||
+    temperaturaEfetiva(l.lead, l.analysis) === "frio_confirmado" ||
+    l.analysis?.recommended_action === "descartar" ||
+    l.analysis?.stage === "perdido"
+  );
+}
+
+/** Sinais de cada grupo de duplicados, olhando TODOS os leads (até os fora da fila). */
+function sinaisPorGrupo(linhas: LinhaFila[], dup: Map<string, string>): Map<string, SinaisDoGrupo> {
+  const sinais = new Map<string, SinaisDoGrupo>();
+  for (const l of linhas) {
+    const g = dup.get(l.lead.id);
+    if (!g) continue;
+    const s = sinais.get(g) ?? { locou: false, disseNao: false, abordado: new Set<string>() };
+    if (l.rentals?.ultima) s.locou = true;
+    if (disseNao(l)) s.disseNao = true;
+    if (estadoContato(l.lead).estado !== "nunca_abordado") s.abordado.add(l.lead.id);
+    sinais.set(g, s);
+  }
+  return sinais;
+}
+
+function retomadaFutura(l: LinhaFila, agora: Date): boolean {
+  return Boolean(
+    l.lead.snoozed_until && new Date(l.lead.snoozed_until).getTime() > agora.getTime(),
+  );
+}
+
+/** Quente, ou a IA o vê em negociação ou com data marcada. */
+export function emNegociacaoQuente(l: LinhaFila): boolean {
+  const t = temperaturaEfetiva(l.lead, l.analysis);
+  const etapa = l.analysis?.stage;
+  return (
+    t === "quente" || t === "quente_confirmado" || etapa === "negociacao" || etapa === "agendado"
+  );
+}
+
+export function bloqueioDePitch(
+  l: LinhaFila,
+  agora: Date,
+  grupo?: SinaisDoGrupo,
+): BloqueioPitch | null {
+  if (retomadaFutura(l, agora)) return "retomada_futura";
+  if (l.rentals?.ultima || grupo?.locou) return "ja_locou";
+  if (disseNao(l) || grupo?.disseNao) return "nao_claro";
+  if (emNegociacaoQuente(l)) return "negociacao_quente";
+  if (grupo && [...grupo.abordado].some((id) => id !== l.lead.id)) return "grupo_abordado";
+  return null;
+}
+
 /** Aceita o argumento antigo (só o Map de saídas), como antes do 0036. */
 function comoContexto(ctx: ContextoFila | SaidasPorLead | undefined): ContextoFila {
   if (!ctx) return {};
@@ -356,7 +440,14 @@ export function montarFila(
   const vivos = linhas.filter((l) => !fora(l) && !sairamHoje.has(l.lead.id));
 
   // Duplicados: o primeiro do grupo que entrar ocupa a vaga do grupo inteiro.
-  const dup = chavesDeDuplicado(vivos);
+  // Os grupos saem de TODOS os leads, e não só dos vivos: o duplicado
+  // descartado ou que já locou também trava o pitch do outro.
+  const dup = chavesDeDuplicado(linhas);
+  const sinais = sinaisPorGrupo(linhas, dup);
+  const semPitch = (l: LinhaFila) => {
+    const g = dup.get(l.lead.id);
+    return bloqueioDePitch(l, agora, g ? sinais.get(g) : undefined) !== null;
+  };
   const gruposUsados = new Set<string>();
   const livre = (l: LinhaFila) => {
     if (usados.has(l.lead.id)) return false;
@@ -388,10 +479,10 @@ export function montarFila(
   const quentes = vivos
     .filter(livre)
     .filter((l) => !semGente.has(l.lead.id))
-    .filter((l) => {
-      const t = temperaturaEfetiva(l.lead, l.analysis);
-      return t === "quente" || t === "quente_confirmado";
-    })
+    // Em negociação ou com data marcada também: esse lead não recebe pitch
+    // da cadência (bloqueioDePitch) e precisa do próximo passo aqui.
+    .filter((l) => !disseNao(l) && !retomadaFutura(l, agora))
+    .filter(emNegociacaoQuente)
     .sort(porPrioridade)
     .map(pega);
 
@@ -403,6 +494,7 @@ export function montarFila(
     .filter(livre)
     .filter((l) => !semProspeccao.has(l.lead.id))
     .filter((l) => situacaoEfetiva(l.lead, l.rentals) !== "cliente")
+    .filter((l) => !semPitch(l))
     .filter((l) => {
       const e = estadoContato(l.lead);
       return e.estado === "aguardando_ele" && e.canal !== null;
@@ -421,6 +513,7 @@ export function montarFila(
     .filter((l) => !semProspeccao.has(l.lead.id))
     .filter((l) => estadoContato(l.lead).estado === "nunca_abordado")
     .filter((l) => !l.rentals?.ultima)
+    .filter((l) => !semPitch(l))
     .sort(porPrioridade);
   const primeiroWhatsapp: ItemFila[] = [];
   for (const l of nunca) {
@@ -441,8 +534,19 @@ export function montarFila(
   }
 
   // 5. Ex-clientes (regra da fila "Reativar ex-cliente").
+  // Reativar é para quem já locou, então só as outras travas valem aqui:
+  // retomada marcada para depois e "não" claro (dele ou do duplicado).
   const reativar = vivos
     .filter((l) => livre(l) && paraReativar(l.lead, l.rentals, agora))
+    .filter((l) => {
+      const g = dup.get(l.lead.id);
+      const b = bloqueioDePitch(
+        { ...l, rentals: null },
+        agora,
+        g ? { ...sinais.get(g)!, locou: false, abordado: new Set() } : undefined,
+      );
+      return b !== "retomada_futura" && b !== "nao_claro";
+    })
     .sort((a, b) => (b.rentals?.total_brl ?? 0) - (a.rentals?.total_brl ?? 0))
     .filter(livre)
     .map(pega);

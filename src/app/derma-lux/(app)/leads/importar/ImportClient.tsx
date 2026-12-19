@@ -93,15 +93,21 @@ export function ImportClient() {
     }
   }
 
-  async function confirmar() {
-    if (!parsed) return;
+  /** A planilha da última importação, para "importar mesmo assim". */
+  const [enviado, setEnviado] = useState<{ rows: unknown[]; mapping: unknown } | null>(null);
+
+  async function confirmar(importarDuplicados = false) {
+    // Na segunda passada ("importar mesmo assim") a planilha já saiu da tela:
+    // reenvia a mesma que foi conferida.
+    const fonte = importarDuplicados ? enviado : parsed ? { rows: parsed.rows, mapping } : null;
+    if (!fonte) return;
     setErro(null);
     setCarregando(true);
     try {
       const res = await fetch("/api/leads/import?step=commit", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ rows: parsed.rows, mapping }),
+        body: JSON.stringify({ ...fonte, importarDuplicados }),
       });
       const json = await lerResposta(res);
       if (!res.ok || !json) {
@@ -109,6 +115,7 @@ export function ImportClient() {
         return;
       }
       setReport(json as unknown as ImportReport);
+      setEnviado(fonte);
       setParsed(null);
       router.refresh();
     } catch {
@@ -155,6 +162,37 @@ export function ImportClient() {
                 ))}
               </ul>
             </details>
+          ) : null}
+          {report.duplicados?.length ? (
+            <div className="mt-2">
+              <p className="font-medium">
+                {report.duplicados[0].importado
+                  ? `${report.duplicados.length} linha(s) importada(s) mesmo parecendo duplicado`
+                  : `${report.duplicados.length} linha(s) não importada(s): parecem um lead que já existe`}
+              </p>
+              <ul className="mt-1 space-y-0.5">
+                {report.duplicados.slice(0, 50).map((d) => (
+                  <li key={d.linha}>
+                    Linha {d.linha}: {d.nome} ·{" "}
+                    {d.motivo === "instagram" ? "mesmo Instagram de" : "mesmo nome e cidade de"}{" "}
+                    <a href={`/derma-lux/leads/${d.existente.id}`} className="underline">
+                      {d.existente.nome}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+              {!report.duplicados[0].importado ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="mt-2"
+                  disabled={carregando}
+                  onClick={() => confirmar(true)}
+                >
+                  Importar estas linhas mesmo assim
+                </Button>
+              ) : null}
+            </div>
           ) : null}
           {report.invalidos.length > 0 ? (
             <details className="mt-2">
@@ -257,7 +295,7 @@ export function ImportClient() {
 
           <div className="flex items-center gap-2 mt-5">
             <Button
-              onClick={confirmar}
+              onClick={() => confirmar()}
               loading={carregando}
               disabled={!temTelefone}
             >

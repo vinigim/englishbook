@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { tryCreateAdminClient } from "@/lib/supabase/admin";
 import { getWhatsAppProvider } from "@/lib/whatsapp";
 import { carregarVinculosLid, lidsAprendidos } from "@/lib/whatsapp/lid-links";
-import { ingestMessages } from "@/lib/whatsapp/ingest";
+import { aplicarStatus, ingestMessages } from "@/lib/whatsapp/ingest";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -45,7 +45,7 @@ export async function POST(request: NextRequest) {
 
   const eventId = provider.eventId(payload);
   if (!eventId) {
-    // Presença, status de entrega e afins: não são erro, só não nos interessam.
+    // Presença, contatos e afins: não são erro, só não nos interessam.
     return NextResponse.json({ received: true, ignored: true });
   }
 
@@ -78,6 +78,14 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    // Tique novo (enviada → entregue, ou falhou): só muda o status da
+    // mensagem que já está gravada. Não é mensagem nova.
+    const tiques = provider.statusUpdates?.(payload) ?? [];
+    if (tiques.length > 0) {
+      const r = await aplicarStatus(admin, provider.id, tiques);
+      return NextResponse.json({ received: true, status: r });
+    }
+
     const mensagens = provider.normalizeInbound(payload);
 
     // Mensagem só com LID: entra se o dono já vinculou esse LID a um lead, ou

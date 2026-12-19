@@ -1173,6 +1173,36 @@ export async function marcarContatoFora(id: string, feito: boolean): Promise<Act
 }
 
 /**
+ * "No momento não": data de retomada (`snoozed_until`). O lead fica na base,
+ * sem virar descartado, e sai do pitch até a data; depois volta sozinho para
+ * a Fila do dia. `null` desfaz. A data vem como AAAA-MM-DD, dia de São Paulo.
+ */
+export async function marcarRetomada(id: string, dia: string | null): Promise<ActionResult> {
+  const supabase = await requireSupabase();
+  if (!supabase) return { ok: false, error: "Sessão expirada. Entre novamente." };
+  if (!idSchema.safeParse(id).success) return { ok: false, error: "ID inválido." };
+
+  let valor: string | null = null;
+  if (dia !== null) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) return { ok: false, error: "Data inválida." };
+    const quando = new Date(`${dia}T06:00:00-03:00`);
+    if (Number.isNaN(quando.getTime()) || quando.getTime() <= Date.now()) {
+      return { ok: false, error: "Escolha uma data a partir de amanhã." };
+    }
+    valor = quando.toISOString();
+  }
+
+  const { error } = await supabase
+    .from("wa_leads")
+    .update({ snoozed_until: valor })
+    .eq("id", id);
+  if (error) return { ok: false, error: erroDaSaida(error.message) };
+
+  revalidateLead(id);
+  return { ok: true };
+}
+
+/**
  * "Segui no Instagram": conta no limite diário de follows da Fila do dia.
  * `false` desfaz um toque errado. Não mexe na temperatura nem na fila: seguir
  * não é abordar.
