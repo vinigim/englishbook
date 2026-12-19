@@ -6,6 +6,8 @@ import { parseSpreadsheet } from "@/lib/leads/spreadsheet";
 import { looksLikeCompanyName } from "@/lib/leads/columns";
 import { toInstagramHandle } from "@/lib/leads/instagram";
 import { toLeadPhone } from "@/lib/leads/phone";
+import { chaveInstagram, chaveNomeCidade } from "@/lib/leads/duplicados";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { linkDoPerfil, trocarTelefone } from "@/lib/leads/troca-telefone";
 import type {
   ColumnMapping,
@@ -109,6 +111,8 @@ const ROLES: [ColumnRole, ...ColumnRole[]] = [
 const commitSchema = z.object({
   rows: z.array(z.record(z.string())).min(1, "Nenhuma linha para importar"),
   mapping: z.record(z.enum(ROLES)),
+  /** O dono viu os possíveis duplicados e mandou importar mesmo assim. */
+  importarDuplicados: z.boolean().optional(),
 });
 
 type ExistingLead = {
@@ -150,7 +154,7 @@ async function handleCommit(request: NextRequest) {
     );
   }
 
-  const { rows, mapping } = parsed.data;
+  const { rows, mapping, importarDuplicados = false } = parsed.data;
 
   // Inverte o mapa: papel -> cabeçalhos que têm esse papel.
   const byRole = new Map<ColumnRole, string[]>();
@@ -398,6 +402,30 @@ async function handleCommit(request: NextRequest) {
     }
   }
 
+  // 2c) Trava de duplicado. O telefone já é a chave do upsert (mesmo número =
+  // mesmo lead, atualizado). Mas a mesma clínica pode chegar com outro
+  // número: pelo mesmo Instagram, ou pelo mesmo nome na mesma cidade. Essas
+  // linhas novas ficam de fora, e o relatório mostra com quem bateram, até o
+  // dono mandar importar mesmo assim.
+  const novos = [...candidates.values()].filter((c) => !existing.has(c.phoneKey));
+  if (novos.length > 0) {
+    const r = await acharDuplicadosDaPlanilha(admin, novos);
+    if (!r.ok) {
+      return NextResponse.json({ error: "import_failed", message: r.erro }, { status: 500 });
+    }
+    if (r.achados.length > 0) {
+      report.duplicados = r.achados.map((a) => ({ ...a.relatorio, importado: importarDuplicados }));
+      if (!importarDuplicados) {
+        for (const a of r.achados) {
+          candidates.delete(a.phoneKey);
+          const i = keys.indexOf(a.phoneKey);
+          if (i >= 0) keys.splice(i, 1);
+        }
+      }
+    }
+  }
+  if (candidates.size === 0) return NextResponse.json(report);
+
   // 3) Monta o payload final.
   //
   // Regra do merge: a planilha NUNCA sobrescreve o que veio da conversa. O nome
@@ -493,6 +521,87 @@ async function handleCommit(request: NextRequest) {
   report.atualizados = keys.filter((k) => existing.has(k)).length;
 
   return NextResponse.json(report);
+}
+
+// ============================================================================
+//  Duplicados com outro telefone
+// ============================================================================
+type Achado = {
+  phoneKey: string;
+  relatorio: Omit<NonNullable<ImportReport["duplicados"]>[number], "importado">;
+};
+
+async function acharDuplicadosDaPlanilha(
+  admin: SupabaseClient,
+  novos: {
+    phoneKey: string;
+    name: string | null;
+    company: string | null;
+    city: string | null;
+    instagram: string | null;
+    linha: number;
+  }[],
+): Promise<{ ok: true; achados: Achado[] } | { ok: false; erro: string }> {
+  type Existente = {
+    id: string;
+    display_name: string | null;
+    sheet_name: string | null;
+    clinic_name: string | null;
+    city: string | null;
+    instagram: string | null;
+    phone_e164: string | null;
+  };
+  // Todos os leads, em páginas: o PostgREST corta cada resposta em 1000.
+  const todos: Existente[] = [];
+  for (let de = 0; de < 20_000; de += 1000) {
+    const { data, error } = await admin
+      .from("wa_leads")
+      .select("id, display_name, sheet_name, clinic_name, city, instagram, phone_e164")
+      .eq("is_group", false)
+      .order("id")
+      .range(de, de + 999);
+    if (error) return { ok: false, erro: error.message };
+    todos.push(...((data ?? []) as Existente[]));
+    if ((data ?? []).length < 1000) break;
+  }
+
+  const porInstagram = new Map<string, Existente>();
+  const porNomeCidade = new Map<string, Existente>();
+  for (const l of todos) {
+    const ig = chaveInstagram(l.instagram);
+    if (ig && !porInstagram.has(ig)) porInstagram.set(ig, l);
+    for (const nome of [l.sheet_name, l.display_name, l.clinic_name]) {
+      const k = chaveNomeCidade(nome, l.city);
+      if (k && !porNomeCidade.has(k)) porNomeCidade.set(k, l);
+    }
+  }
+  const nomeDe = (l: Existente) =>
+    l.sheet_name || l.display_name || l.clinic_name || l.phone_e164 || "lead";
+
+  const achados: Achado[] = [];
+  for (const c of novos) {
+    const nome = c.name ?? c.company ?? "";
+    const ig = chaveInstagram(c.instagram);
+    const porIg = ig ? porInstagram.get(ig) : undefined;
+    const porNc =
+      porIg ??
+      [c.name, c.company]
+        .map((n) => chaveNomeCidade(n, c.city))
+        .map((k) => (k ? porNomeCidade.get(k) : undefined))
+        .find(Boolean);
+    const existente = porIg ?? porNc;
+    if (!existente) continue;
+    achados.push({
+      phoneKey: c.phoneKey,
+      relatorio: {
+        linha: c.linha,
+        nome: nome || c.instagram || "",
+        motivo: porIg ? "instagram" : "nome_cidade",
+        existente: { id: existente.id, nome: nomeDe(existente) },
+      },
+    });
+  }
+  return { ok: true, achados };
 }
 
 // ============================================================================
