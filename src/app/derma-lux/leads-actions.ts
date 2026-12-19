@@ -1203,6 +1203,42 @@ export async function marcarRetomada(id: string, dia: string | null): Promise<Ac
 }
 
 /**
+ * Próxima ação do lead (0041): o que fazer, quem faz e uma observação curta.
+ * A data de retomada é `marcarRetomada`. Texto vazio limpa o campo.
+ */
+export async function salvarProximaAcao(
+  id: string,
+  dados: { proximaAcao: string; responsavel: string; obs: string },
+): Promise<ActionResult> {
+  const supabase = await requireSupabase();
+  if (!supabase) return { ok: false, error: "Sessão expirada. Entre novamente." };
+  if (!idSchema.safeParse(id).success) return { ok: false, error: "ID inválido." };
+
+  const limpo = (v: unknown, max: number) =>
+    typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null;
+
+  const { error } = await supabase
+    .from("wa_leads")
+    .update({
+      proxima_acao: limpo(dados?.proximaAcao, 200),
+      responsavel: limpo(dados?.responsavel, 80),
+      obs_curta: limpo(dados?.obs, 280),
+    })
+    .eq("id", id);
+  if (error) {
+    return {
+      ok: false,
+      error: /proxima_acao|responsavel|obs_curta/.test(error.message)
+        ? "Falta rodar a migração 0041 no Supabase."
+        : error.message,
+    };
+  }
+
+  revalidateLead(id);
+  return { ok: true };
+}
+
+/**
  * "Segui no Instagram": conta no limite diário de follows da Fila do dia.
  * `false` desfaz um toque errado. Não mexe na temperatura nem na fila: seguir
  * não é abordar.
