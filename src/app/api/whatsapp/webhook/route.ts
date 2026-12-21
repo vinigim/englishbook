@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { tryCreateAdminClient } from "@/lib/supabase/admin";
 import { getWhatsAppProvider } from "@/lib/whatsapp";
 import { carregarVinculosLid, lidsAprendidos } from "@/lib/whatsapp/lid-links";
-import { aplicarStatus, ingestMessages } from "@/lib/whatsapp/ingest";
+import { aplicarStatus, aplicarTiquesGuardados, ingestMessages } from "@/lib/whatsapp/ingest";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -104,6 +104,13 @@ export async function POST(request: NextRequest) {
     }
 
     const resultado = await ingestMessages(admin, provider.id, mensagens);
+
+    // O tique de entrega pode ter chegado antes da mensagem. Relê os que já
+    // vieram para as mensagens nossas deste evento.
+    if (provider.statusUpdates) {
+      const nossas = mensagens.filter((m) => m.direction === "out").map((m) => m.providerMessageId);
+      await aplicarTiquesGuardados(admin, provider.id, nossas, provider.statusUpdates.bind(provider));
+    }
 
     if (resultado.mensagensGravadas > 0 || resultado.leadsCriados > 0) {
       console.log(

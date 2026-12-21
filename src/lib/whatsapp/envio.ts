@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { waPhoneKey } from "@/lib/leads/phone";
 import { hojeSP, LIMITE_WHATSAPP_NOVOS } from "@/app/derma-lux/fila-do-dia";
 import { getWhatsAppProvider } from "./index";
-import { ingestMessages } from "./ingest";
+import { aplicarTiquesGuardados, ingestMessages } from "./ingest";
 import { inicioDoDiaSP, leadsNovosWhatsAppHoje } from "./novos-hoje";
 import { ErroDeEnvio, type NormalizedMessage } from "./provider";
 import {
@@ -429,7 +429,34 @@ export async function enviarWhatsApp(
       }
     }
 
-    return { resultado: "enviado", envio: (atualizado as EnvioRegistro | null) ?? envio };
+    // O primeiro tique pode chegar pelo webhook antes de o id do envio estar
+    // gravado. Relê o que já veio para esse id.
+    let envioFinal = (atualizado as EnvioRegistro | null) ?? envio;
+    if (r.providerMessageId && provider.statusUpdates) {
+      try {
+        const t = await aplicarTiquesGuardados(
+          admin,
+          provider.id,
+          [r.providerMessageId],
+          provider.statusUpdates.bind(provider),
+        );
+        if (t && t.envios > 0) {
+          const { data: relido } = await admin
+            .from("wa_envios")
+            .select(COLUNAS)
+            .eq("id", envio.id)
+            .single();
+          if (relido) envioFinal = relido as EnvioRegistro;
+        }
+      } catch (err) {
+        console.error(
+          `[wa-envio] tiques do envio ${envio.id}:`,
+          err instanceof Error ? err.message : err,
+        );
+      }
+    }
+
+    return { resultado: "enviado", envio: envioFinal };
   } catch (err) {
     const definitivo = err instanceof ErroDeEnvio && err.definitivo;
     const mensagem =
