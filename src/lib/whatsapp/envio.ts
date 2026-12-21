@@ -193,8 +193,14 @@ async function tipoDoEnvio(
 }
 
 /**
- * Envio igual (mesmo número e texto) que impede este: nas últimas 24 h e não
- * falhado = "já enviado"; mais antigo, mas ainda sem confirmação = pendente.
+ * Envio igual (mesmo número e texto) que impede este.
+ *
+ *  - Sem saber se saiu (pedido em curso, ou erro/tempo esgotado sem id da
+ *    Evolution): "pendente", até alguém conferir e liberar.
+ *  - A Evolution aceitou (tem id) nas últimas 24 h: "já enviado", com o
+ *    registro original. O status dele (pendente, um tique…) vai junto, e a
+ *    tela avisa para conferir antes de reenviar.
+ *  - Mais antigo que 24 h e ainda sem confirmação: "pendente".
  */
 async function envioIgual(
   admin: SupabaseClient,
@@ -215,9 +221,8 @@ async function envioIgual(
   const iguais = ((data ?? []) as EnvioRegistro[]).filter(
     (e) => waPhoneKey(e.telefone) === chave,
   );
-  for (const e of iguais) {
-    if (e.status === "enviando" || e.status === "pendente") return { envio: e, pendente: true };
-  }
+  const incerto = iguais.find((e) => semSaberSeSaiu(e));
+  if (incerto) return { envio: incerto, pendente: true };
   const recente = iguais.find(
     (e) => agora.getTime() - new Date(e.criado_em).getTime() < JANELA_DUPLICADO_MS,
   );
@@ -225,6 +230,11 @@ async function envioIgual(
   const travado = iguais.find(semConfirmacao);
   if (travado) return { envio: travado, pendente: true };
   return null;
+}
+
+/** Não se sabe se a mensagem saiu: pedido em curso, ou falha sem id da Evolution. */
+function semSaberSeSaiu(e: Pick<EnvioRegistro, "status" | "provider_message_id">): boolean {
+  return e.status === "enviando" || (e.status === "pendente" && !e.provider_message_id);
 }
 
 export async function enviarWhatsApp(
@@ -358,7 +368,7 @@ export async function enviarWhatsApp(
         .maybeSingle();
       if (original) {
         const e = original as EnvioRegistro;
-        const pendente = e.status === "enviando" || e.status === "pendente";
+        const pendente = semSaberSeSaiu(e);
         await registrarLog(admin, {
           envioId: e.id,
           leadId,

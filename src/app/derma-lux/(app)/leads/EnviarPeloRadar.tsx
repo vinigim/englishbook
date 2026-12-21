@@ -177,7 +177,11 @@ export function EnviarPeloRadar({
       } else if (r.resultado === "ja_enviado") {
         setAviso({
           tipo: "erro",
-          texto: `Já enviado: este mesmo texto saiu para este número em ${dataHoraSP(r.envio.criado_em)} (${STATUS_ENVIO_ROTULO[r.envio.status]}). Nada foi enviado de novo.`,
+          texto: `Já enviado: este mesmo texto saiu para este número em ${dataHoraSP(r.envio.criado_em)} (${STATUS_ENVIO_ROTULO[r.envio.status]}). Nada foi enviado de novo.${
+            r.envio.status === "pendente" || r.envio.status === "enviada"
+              ? " Ainda sem confirmação de entrega: confira a conversa antes de reenviar."
+              : ""
+          }`,
         });
       } else if (r.resultado === "pendente_bloqueado") {
         setAviso({
