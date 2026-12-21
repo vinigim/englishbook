@@ -16,6 +16,7 @@ import {
   type SaidasPorLead,
 } from "@/app/derma-lux/fila-do-dia";
 import { semGenteEsperando } from "@/lib/leads/resposta-automatica";
+import { exigirFilaValida } from "@/lib/leads/fila-validacao";
 import { getWhatsAppProvider } from "@/lib/whatsapp";
 
 /**
@@ -236,7 +237,28 @@ export type ResultadoFila = {
   analisados: number;
   custoUsd: number;
   pendentesNaFila: number;
+  /**
+   * A fila de hoje já estava gravada (por outra montagem: botão ou cron
+   * repetido) e foi mantida como está. Montar de novo trocaria a lista inteira
+   * com o dono no meio do trabalho — foi o que aconteceu em 21/12, 06h11 e
+   * 06h15.
+   */
+  jaExistia: boolean;
 };
+
+async function lerFilaGravada(admin: SupabaseClient, dia: string): Promise<FilaDoDia | null> {
+  const { data, error } = await admin
+    .from("fila_do_dia")
+    .select("dia, gerada_em, secoes, locacoes_7d")
+    .eq("dia", dia)
+    .maybeSingle();
+  if (error) {
+    throw new Error(
+      /fila_do_dia/.test(error.message) ? "Falta rodar a migração 0032 no Supabase." : error.message,
+    );
+  }
+  return (data as FilaDoDia | null) ?? null;
+}
 
 export async function gerarFilaDoDia(
   admin: SupabaseClient,
@@ -244,6 +266,16 @@ export async function gerarFilaDoDia(
 ): Promise<ResultadoFila> {
   const inicio = Date.now();
   const agora = new Date();
+  const hoje = hojeSP(agora);
+
+  // Uma fila por dia, montada uma vez. Se já existe, fica como está.
+  const existente = await lerFilaGravada(admin, hoje);
+  if (existente) {
+    console.log(
+      `[fila-do-dia] ${origem}: fila de ${hoje} já montada às ${existente.gerada_em}; mantida sem remontar.`,
+    );
+    return { fila: existente, analisados: 0, custoUsd: 0, pendentesNaFila: 0, jaExistia: true };
+  }
 
   await verificarNuncaAbordados(admin);
 
@@ -251,7 +283,6 @@ export async function gerarFilaDoDia(
     (l) => !l.lead.archived && !l.lead.is_group,
   );
 
-  const hoje = hojeSP(agora);
   const em7 = hojeSP(new Date(agora.getTime() + 7 * 86_400_000));
   const { count: locacoes7d, error: erroLoc } = await admin
     .from("rentals")
@@ -300,6 +331,12 @@ export async function gerarFilaDoDia(
     }
   }
 
+  // Todo item precisa ser um lead que existe agora no banco. Se algum não
+  // for, nada é gravado: melhor sem fila do que fila com item fantasma.
+  await exigirFilaValida(admin, fila.secoes, "montagem");
+
+  // ignoreDuplicates: se outra montagem gravou a fila de hoje enquanto esta
+  // rodava, a primeira vence e esta não sobrescreve (ON CONFLICT DO NOTHING).
   const { error } = await admin.from("fila_do_dia").upsert(
     {
       dia: fila.dia,
@@ -310,7 +347,7 @@ export async function gerarFilaDoDia(
       custo_usd: Math.round(custoUsd * 1_000_000) / 1_000_000,
       origem,
     },
-    { onConflict: "dia" },
+    { onConflict: "dia", ignoreDuplicates: true },
   );
   if (error) {
     throw new Error(
@@ -320,5 +357,23 @@ export async function gerarFilaDoDia(
     );
   }
 
-  return { fila, analisados, custoUsd, pendentesNaFila: pendentes.length - feitos };
+  // Relê o que ficou gravado e confere de novo: é isso que a tela vai mostrar.
+  const gravada = await lerFilaGravada(admin, fila.dia);
+  if (!gravada) throw new Error("A fila foi gravada mas não voltou na releitura.");
+  await exigirFilaValida(admin, gravada.secoes, "releitura");
+  const outraVenceu = gravada.gerada_em !== fila.gerada_em
+    && new Date(gravada.gerada_em).getTime() !== new Date(fila.gerada_em).getTime();
+  if (outraVenceu) {
+    console.log(
+      `[fila-do-dia] ${origem}: outra montagem gravou antes (${gravada.gerada_em}); a dela foi mantida.`,
+    );
+  }
+
+  return {
+    fila: outraVenceu ? gravada : fila,
+    analisados,
+    custoUsd,
+    pendentesNaFila: pendentes.length - feitos,
+    jaExistia: outraVenceu,
+  };
 }

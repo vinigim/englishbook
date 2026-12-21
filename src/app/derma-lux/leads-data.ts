@@ -5,10 +5,12 @@ import {
   hojeSP,
   TIPOS_LIMITE,
   type FilaDoDia,
+  type LeadAusente,
   type LimitesHoje,
   type MotivoSaida,
   type TipoLimite,
 } from "./fila-do-dia";
+import { itensDaFila } from "@/lib/leads/fila-validacao";
 import type {
   Lead,
   LeadAnalysis,
@@ -432,6 +434,52 @@ export async function getFilaDoDia(): Promise<FilaDoDia | null> {
   }
   return { ...(data as FilaDoDia), saidas };
 }
+
+/**
+ * Itens da fila cujo lead não está entre os que a tela carregou. Para cada um,
+ * pergunta ao banco: arquivado depois da montagem, ou não existe. Quem não
+ * existe vai para o log com o id — a fila nunca deveria ter um item assim
+ * (a montagem valida antes de gravar), então é sinal de dado mexido por fora.
+ */
+export async function resolverAusentesDaFila(
+  fila: FilaDoDia | null,
+  idsNaTela: ReadonlySet<string>,
+): Promise<FilaDoDia | null> {
+  if (!fila) return fila;
+  const itens = itensDaFila(fila.secoes);
+  const faltam = [...new Set(itens.map((i) => i.leadId).filter((id) => !idsNaTela.has(id)))];
+  if (faltam.length === 0) return fila;
+
+  const supabase = await createClient();
+  const arquivados = new Set<string>();
+  const validos = faltam.filter((id) => UUID_RE.test(id));
+  for (let i = 0; i < validos.length; i += ID_CHUNK) {
+    const { data, error } = await supabase
+      .from("wa_leads")
+      .select("id, archived")
+      .in("id", validos.slice(i, i + ID_CHUNK));
+    if (error) {
+      console.error(`[fila-do-dia] tela: não consegui conferir ${faltam.length} itens: ${error.message}`);
+      return fila;
+    }
+    for (const r of (data ?? []) as { id: string; archived: boolean }[]) arquivados.add(r.id);
+  }
+
+  const ausentes: Record<string, LeadAusente> = {};
+  for (const id of faltam) {
+    ausentes[id] = arquivados.has(id) ? "arquivado" : "nao_encontrado";
+  }
+  const naoEncontrados = itens.filter((i) => ausentes[i.leadId] === "nao_encontrado");
+  if (naoEncontrados.length > 0) {
+    console.error(
+      `[fila-do-dia] tela ${fila.dia}: ${naoEncontrados.length} itens sem lead em wa_leads: ` +
+        naoEncontrados.map((i) => `${i.secao}:${i.leadId}`).join(", "),
+    );
+  }
+  return { ...fila, ausentes };
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Contatos novos no WhatsApp hoje: leads que receberam a PRIMEIRA mensagem

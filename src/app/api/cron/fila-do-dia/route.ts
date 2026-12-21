@@ -35,6 +35,10 @@ export async function GET(request: NextRequest) {
 
   try {
     const r = await gerarFilaDoDia(adminResult.admin, "cron");
+    if (r.jaExistia) {
+      // Cron repetido ou fila montada antes pelo botão: nada muda, nada é avisado.
+      return NextResponse.json({ ok: true, dia: r.fila.dia, jaExistia: true });
+    }
     const texto = resumoTexto(r.fila);
     console.log(
       `[fila-do-dia] ${texto} Análises: ${r.analisados} (US$ ${r.custoUsd.toFixed(4)}).`,

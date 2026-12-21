@@ -171,7 +171,15 @@ export type FilaDoDia = {
   locacoes_7d: number;
   /** Itens que já saíram hoje, com o motivo (0036). Vazio antes da migração. */
   saidas?: Record<string, MotivoSaida>;
+  /**
+   * Itens cujo lead não veio na lista da tela, conferidos no banco na hora
+   * (`resolverAusentesDaFila`): arquivado depois da montagem, ou não
+   * encontrado. A tela mostra o erro com o id e nunca troca por outro nome.
+   */
+  ausentes?: Record<string, LeadAusente>;
 };
+
+export type LeadAusente = "arquivado" | "nao_encontrado";
 
 /** O que a fila precisa saber além dos leads, vindo do banco. */
 export type ContextoFila = {

@@ -625,6 +625,22 @@ fila de segunda já pega o que chegou no fim de semana.
 Sem a fila de hoje (cron não rodou), o bloco mostra **"Montar agora"**, que só
 monta se ainda não existir — remontar no meio do dia zeraria o progresso.
 
+**Uma fila por dia, só com lead real (21/12).** A fila guarda só ids; o nome
+na tela vem do lead, ao vivo. Por isso:
+- A montagem (cron ou botão) **não sobrescreve** a fila do dia: se já existe,
+  mantém; se duas rodarem juntas, a primeira gravada vence (`ignoreDuplicates`).
+  Em 21/12 o botão montou às 06h11 e o cron remontou às 06h15, trocando a lista.
+- Antes de gravar, todo item precisa resolver para um lead que existe em
+  `wa_leads` (`exigirFilaValida`, `src/lib/leads/fila-validacao.ts`). Se algum
+  não resolver, nada é gravado e o motivo vai para o log (`[fila-do-dia]`). A
+  fila é relida depois de gravada e conferida de novo.
+- Na tela, cada item mostra o começo do id do lead (`#9a180b28`, o id inteiro
+  ao passar o mouse). Item cujo lead não veio aparece como **"Lead arquivado"**
+  ou **"Erro: lead não encontrado na base"**, nunca com outro nome, e o caso
+  não encontrado vai para o log do servidor com seção e id.
+- Teste: `bun test src/lib/leads/fila-validacao.test.ts` (monta, relê, compara
+  ids e nomes e confirma que todos existem; item fantasma faz abortar).
+
 ## Janelas da rota
 
 `/derma-lux/leads/janelas` (link "Janelas da rota" no topo do Radar). O laser
