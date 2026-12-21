@@ -36,7 +36,9 @@ export type EstadoDoEnvio = {
 };
 
 type Resposta =
-  | { resultado: "enviado" | "ja_enviado" | "pendente_bloqueado"; envio: EnvioNaTela }
+  | { resultado: "enviado"; envio: EnvioNaTela }
+  | { resultado: "ja_enviado"; envio: EnvioNaTela }
+  | { resultado: "pendente_bloqueado"; envio: EnvioNaTela }
   | { resultado: "limite"; usados: number; limite: number }
   | { resultado: "bloqueado"; motivo: string }
   | { resultado: "erro"; envio: EnvioNaTela | null; mensagem: string };
