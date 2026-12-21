@@ -79,6 +79,7 @@ import { CidadeEspecialidade } from "./CidadeEspecialidade";
 import { OrigemDosDados } from "./OrigemDosDados";
 import { InstagramNaoEncontrado } from "./InstagramNaoEncontrado";
 import { EnviarPeloRadar, type EstadoDoEnvio } from "../EnviarPeloRadar";
+import { primeiroContatoWhatsApp } from "@/lib/leads/pitch-whatsapp";
 import { TrocarTelefone } from "./TrocarTelefone";
 import { JuntarLead } from "./JuntarLead";
 import { NumeroErrado } from "./NumeroErrado";
@@ -187,8 +188,14 @@ export function LeadDetailClient({
   );
   // A saudação é ajustada à hora de agora: o rascunho pode ter sido escrito de
   // tarde e ser enviado de manhã.
+  //
+  // Lead nunca abordado começa com a apresentação por especialidade (regra
+  // do dono, sem IA): o rascunho da IA para primeiro contato não traz a
+  // tabela de blocos. A mensagem da IA continua a um toque, no botão.
+  const nuncaAbordado = estadoContato(lead).estado === "nunca_abordado";
+  const apresentacao = primeiroContatoWhatsApp(lead);
   const [rascunho, setRascunho] = useState(() =>
-    ajustarSaudacao(analysis?.draft_message ?? ""),
+    nuncaAbordado ? apresentacao : ajustarSaudacao(analysis?.draft_message ?? ""),
   );
   // Avisos contra mandar duas vezes. Só avisam: o envio continua com o dono.
   const jaChamadoHoje = chamadoHoje(lead);
@@ -345,7 +352,11 @@ export function LeadDetailClient({
   const [analiseVista, setAnaliseVista] = useState(analysis?.id ?? null);
   if ((analysis?.id ?? null) !== analiseVista) {
     setAnaliseVista(analysis?.id ?? null);
-    setRascunho(ajustarSaudacao(analysis?.draft_message ?? ""));
+    setRascunho(
+      nuncaAbordado && !analysis?.draft_message
+        ? apresentacao
+        : ajustarSaudacao(analysis?.draft_message ?? ""),
+    );
   }
 
   const numero = toWhatsAppNumber(lead.phone_e164);
@@ -449,7 +460,9 @@ export function LeadDetailClient({
    * usadas.
    */
   function aoAbrirInstagram() {
-    const usaRascunho = Boolean(rascunho.trim());
+    // A apresentação do WhatsApp (com tabela) não vai para o direct: lá vale
+    // a apresentação do Instagram, como antes.
+    const usaRascunho = Boolean(rascunho.trim()) && rascunho !== apresentacao;
     const texto = usaRascunho ? rascunho : apresentacaoInstagram(tratamento);
     if (usaRascunho && analysis) {
       void registerDraftCopied(lead.id, analysis.id, rascunho);
@@ -1259,6 +1272,21 @@ export function LeadDetailClient({
               <Button size="sm" onClick={copiar} disabled={!rascunho.trim()}>
                 {copiado ? "Copiado!" : "Copiar mensagem"}
               </Button>
+
+              {nuncaAbordado && rascunho !== apresentacao ? (
+                <Button size="sm" variant="ghost" onClick={() => setRascunho(apresentacao)}>
+                  Usar apresentação por especialidade
+                </Button>
+              ) : null}
+              {nuncaAbordado && rascunho === apresentacao && analysis?.draft_message ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setRascunho(ajustarSaudacao(analysis.draft_message ?? ""))}
+                >
+                  Usar mensagem da IA
+                </Button>
+              ) : null}
 
               {/* Sem WhatsApp confirmado, o botão só levaria ao aviso do app.
                   Com o envio pelo Radar disponível, ele some: quem envia é o servidor. */}
