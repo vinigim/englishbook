@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
+import { leadsNovosWhatsAppHoje } from "@/lib/whatsapp/novos-hoje";
 import { priorityScore } from "./leads-shared";
 import {
   hojeSP,
@@ -488,49 +489,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  */
 export async function contarNovosWhatsAppHoje(agora: Date = new Date()): Promise<number> {
   const supabase = await createClient();
-  const hoje = hojeSP(agora);
-  // Meia-noite de São Paulo (UTC−3 o ano todo desde 2019).
-  const inicio = new Date(`${hoje}T00:00:00-03:00`).toISOString();
-
-  const lerSaidas = (comStatus: boolean) => {
-    let q = supabase
-      .from("wa_messages")
-      .select("lead_id")
-      .eq("direction", "out")
-      .gte("sent_at", inicio)
-      .not("lead_id", "is", null);
-    // Pendente (relógio) e falhou não são contato feito (0039). Sem status
-    // (histórico antigo) continua contando, como antes.
-    if (comStatus) q = q.or("status.is.null,status.in.(enviada,entregue)");
-    return q.limit(PAGINA);
-  };
-  let { data: saidas, error } = await lerSaidas(true);
-  // Sem a migração 0039 a coluna status não existe: conta como antes.
-  if (error) ({ data: saidas, error } = await lerSaidas(false));
-  if (error) return 0;
-  const candidatos = new Set((saidas ?? []).map((m) => m.lead_id as string));
-
-  const { data: porFora } = await supabase
-    .from("wa_leads")
-    .select("id")
-    .gte("contato_fora_em", inicio)
-    .limit(PAGINA);
-  for (const l of porFora ?? []) candidatos.add(l.id as string);
-  if (candidatos.size === 0) return 0;
-
-  // Uma contagem por lead: são dezenas por dia, e trazer o histórico inteiro
-  // de cada um esbarraria no corte de 1.000 linhas do PostgREST.
-  const novos = await Promise.all(
-    [...candidatos].map(async (id) => {
-      const { count, error: e } = await supabase
-        .from("wa_messages")
-        .select("id", { count: "exact", head: true })
-        .eq("lead_id", id)
-        .lt("sent_at", inicio);
-      return !e && (count ?? 0) === 0;
-    }),
-  );
-  return novos.filter(Boolean).length;
+  return (await leadsNovosWhatsAppHoje(supabase, agora)).size;
 }
 
 /**

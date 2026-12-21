@@ -24,9 +24,10 @@ export function statusDoWhatsApp(valor: unknown): StatusEnvio | null {
     case "SERVER_ACK":
       return "enviada";
     case "DELIVERY_ACK":
+      return "entregue";
     case "READ":
     case "PLAYED":
-      return "entregue";
+      return "lida";
     default:
       return null;
   }
@@ -36,11 +37,12 @@ const ORDEM: Record<StatusEnvio, number> = {
   pendente: 1,
   enviada: 2,
   entregue: 3,
+  lida: 4,
   falhou: 0,
 };
 
 /**
- * O status mais avançado de uma lista. "Entregue" vence tudo: um ERROR que
+ * O status mais avançado de uma lista. "Entregue" e "lida" vencem tudo: um ERROR que
  * chega depois de dois tiques é ruído. "Falhou" só vale quando nada mostra
  * que a mensagem saiu do celular.
  */
@@ -60,6 +62,11 @@ export function statusMaisAvancado(
   return melhor;
 }
 
+/** Chegou no aparelho do lead: dois tiques, lida ou não. */
+export function confirmouEntrega(status: StatusEnvio | null | undefined): boolean {
+  return status === "entregue" || status === "lida";
+}
+
 /** O novo status muda o gravado? Nunca volta: entregue não vira enviada. */
 export function statusAvanca(atual: StatusEnvio | null, novo: StatusEnvio): boolean {
   if (atual === novo) return false;
@@ -74,6 +81,7 @@ export function contaComoEnviada(status: StatusEnvio | null | undefined): boolea
 export const STATUS_ROTULO: Record<StatusEnvio, string> = {
   pendente: "Pendente",
   enviada: "Enviada, sem confirmação de entrega",
-  entregue: "Entregue",
+  entregue: "Entregue (dois tiques)",
+  lida: "Lida (tiques azuis)",
   falhou: "Falhou",
 };

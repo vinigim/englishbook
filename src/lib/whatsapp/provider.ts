@@ -15,10 +15,11 @@ export type WaDirection = "in" | "out";
  *
  *  - pendente: relógio no celular, ainda não saiu
  *  - enviada:  um tique, o servidor do WhatsApp recebeu
- *  - entregue: dois tiques (ou lida), chegou no aparelho do lead
+ *  - entregue: dois tiques cinza, chegou no aparelho do lead
+ *  - lida:     dois tiques azuis (ou áudio ouvido)
  *  - falhou:   o WhatsApp recusou o envio
  */
-export type StatusEnvio = "pendente" | "enviada" | "entregue" | "falhou";
+export type StatusEnvio = "pendente" | "enviada" | "entregue" | "lida" | "falhou";
 
 /** Mudança de status de uma mensagem já gravada (evento "messages.update"). */
 export type AtualizacaoStatus = {
@@ -211,16 +212,19 @@ export interface WhatsAppProvider {
   }): Promise<MessagePage>;
 
   /**
-   * Implementado, mas NÃO ligado a nenhum botão na v1.
+   * Envia um texto pelo número conectado. Chamado só pelo servidor, a partir
+   * de `enviarWhatsApp()` (src/lib/whatsapp/envio.ts), que é quem aplica a
+   * trava anti-duplicado, o limite do dia e o registro de auditoria. Nada
+   * mais deve chamar isto direto.
    *
-   * Envio em volume por provedor não-oficial é exatamente o que dispara
-   * banimento de número. Na v1 o dono envia pelo link wa.me, ou seja, pelo
-   * WhatsApp real dele, sem risco adicional. Isto fica pronto para a v2.
+   * `mensagem` é a própria mensagem enviada, normalizada, quando o provedor a
+   * devolve: o Radar a grava na hora, sem depender do webhook trazê-la de
+   * volta (a Evolution avisa envio pela API com outro evento, SEND_MESSAGE).
    */
   sendText(
     phoneE164: string,
     text: string,
-  ): Promise<{ providerMessageId: string }>;
+  ): Promise<ResultadoEnvio>;
 
   connectionStatus(): Promise<WaConnection>;
 
@@ -279,6 +283,30 @@ export interface WhatsAppProvider {
    * Nunca devolve o segredo, só se ele confere.
    */
   webhookConfig?(): Promise<WebhookConfig | null>;
+}
+
+export type ResultadoEnvio = {
+  providerMessageId: string;
+  /** Status que o provedor devolveu no envio (na Evolution, quase sempre "PENDING"). */
+  status: StatusEnvio | null;
+  /** O status como o provedor escreveu, para o registro ("PENDING", "SERVER_ACK"…). */
+  statusBruto: string | null;
+  mensagem: NormalizedMessage | null;
+};
+
+/**
+ * Erro do provedor ao enviar, com o que importa para decidir se dá para
+ * tentar de novo: `definitivo` = o provedor recusou e nada saiu (número sem
+ * WhatsApp, chave errada); sem isso, não se sabe se a mensagem saiu.
+ */
+export class ErroDeEnvio extends Error {
+  constructor(
+    message: string,
+    readonly definitivo: boolean,
+  ) {
+    super(message);
+    this.name = "ErroDeEnvio";
+  }
 }
 
 export type WebhookConfig = {
