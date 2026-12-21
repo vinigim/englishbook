@@ -20,6 +20,7 @@ import {
   totalLimite,
   type ContagemLimite,
   type FilaDoDia as Fila,
+  type LeadAusente,
   type LimitesHoje,
   type MotivoManual,
   type MotivoSaida,
@@ -72,7 +73,8 @@ export function FilaDoDia({
         const gravada = gravadas[item.leadId] ?? null;
         const deduzida = gravada ? null : motivoFeito(row, secao, fila.gerada_em);
         const motivo = gravada ?? deduzida;
-        return { ...item, secao, row, motivo, feito: motivo !== null, aGravar: deduzida };
+        const ausente = row ? undefined : (fila.ausentes?.[item.leadId] ?? "nao_encontrado");
+        return { ...item, secao, row, ausente, motivo, feito: motivo !== null, aGravar: deduzida };
       });
       return { secao, itens, feitos: itens.filter((i) => i.feito).length };
     }).filter((s) => s.itens.length > 0);
@@ -317,6 +319,8 @@ type ItemTela = {
   etapa?: string;
   secao: Secao;
   row?: LeadInboxRow;
+  /** Sem `row`: o lead foi arquivado depois da montagem ou não existe. */
+  ausente?: LeadAusente;
   motivo: MotivoSaida | null;
   feito: boolean;
 };
@@ -397,9 +401,19 @@ function ItemDaFila({
           >
             {leadDisplayName(item.row.lead)}
           </Link>
+        ) : item.ausente === "arquivado" ? (
+          <span className="text-muted line-through truncate">Lead arquivado</span>
         ) : (
-          <span className="text-muted line-through truncate">lead arquivado</span>
+          <span className="text-accent font-medium truncate" role="alert">
+            Erro: lead não encontrado na base
+          </span>
         )}
+        <span
+          className="text-[10px] text-muted font-mono shrink-0"
+          title={`ID do lead: ${item.leadId}`}
+        >
+          #{item.leadId.slice(0, 8)}
+        </span>
         {item.feito && item.motivo ? (
           <span className="text-xs text-muted shrink-0">{MOTIVO_SAIDA_LABEL[item.motivo]}</span>
         ) : item.etapa ? (

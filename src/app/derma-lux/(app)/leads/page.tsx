@@ -7,6 +7,7 @@ import {
   getAnalysisSpend,
   getFilaDoDia,
   getLeadsInbox,
+  resolverAusentesDaFila,
   INBOX_LIMIT,
 } from "../../leads-data";
 import { pareceRespostaAutomatica } from "@/lib/leads/resposta-automatica";
@@ -67,7 +68,7 @@ function paraALista(rows: LeadInboxRow[]): LeadInboxRow[] {
 }
 
 export default async function LeadsPage() {
-  const [rows, total, pending, spend, fila, limites] = await Promise.all([
+  const [rows, total, pending, spend, filaGravada, limites] = await Promise.all([
     getLeadsInbox(),
     countLeads(),
     countPendingAnalysis(),
@@ -75,6 +76,11 @@ export default async function LeadsPage() {
     getFilaDoDia(),
     contarLimitesHoje(),
   ]);
+  // Item da fila sem lead na tela: arquivado ou não encontrado, com o id.
+  const fila = await resolverAusentesDaFila(
+    filaGravada,
+    new Set(rows.map((r) => r.lead.id)),
+  );
 
   // Os filtros e a busca rodam sobre `rows`, então um lead não carregado é um
   // lead que não dá para achar. Se isso acontecer, é melhor dizer.
