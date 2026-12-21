@@ -916,8 +916,15 @@ só manda `messages.upsert`, a ficha e a fila conferem os tiques na Evolution
 ao abrir (`atualizarStatusDosEnvios`: lê as 2 páginas mais recentes do
 `findMessages`, onde a Evolution guarda o `MessageUpdate`). Ligando
 MESSAGES_UPDATE (e SEND_MESSAGE) no webhook da Evolution, o status passa a
-chegar sozinho. `lida` = READ/PLAYED; `entregue` = DELIVERY_ACK. Sem tique,
-nunca aparece como entregue.
+chegar sozinho (MESSAGES_UPDATE ligado em 21/12/2026). `lida` = READ/PLAYED;
+`entregue` = DELIVERY_ACK. Sem tique, nunca aparece como entregue.
+
+O tique do webhook anda também a linha de `wa_envios` com o mesmo id, o que
+cobre o envio de teste (que não vira mensagem de lead). O tique pode chegar
+antes da própria mensagem (visto em 21/12: entregue 0,4 s antes da linha
+existir); por isso, depois de gravar mensagens nossas pelo webhook e logo
+após cada envio, `aplicarTiquesGuardados` relê em `wa_webhook_events` os
+`messages.update` dos últimos 2 dias para esses ids.
 
 **Registro** (`wa_envios_log`): enviado, erro, bloqueado_duplicado,
 bloqueado_pendente, bloqueado_limite, bloqueado_liberacao, bloqueado_lead,

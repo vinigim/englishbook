@@ -3,6 +3,7 @@ import { waJidPhone, waPhoneKey } from "@/lib/leads/phone";
 import { CODIGO_NA_MENSAGEM } from "@/app/derma-lux/janela-link";
 import type { AtualizacaoStatus, NormalizedMessage, StatusEnvio } from "./provider";
 import { contaComoEnviada, statusAvanca } from "./status";
+import { statusDoEnvioAvanca, type StatusDoEnvio } from "./envio-tipos";
 
 /**
  * Grava mensagens normalizadas no banco.
@@ -469,6 +470,8 @@ export type ResultadoStatus = {
   atualizadas: number;
   /** Mensagens que passaram a contar como enviadas (eram pendentes ou falhas). */
   passaramAContar: number;
+  /** Envios do Radar (wa_envios) cujo status andou. */
+  envios: number;
 };
 
 /**
@@ -479,15 +482,22 @@ export type ResultadoStatus = {
  * `last_outbound_at` do lead é acertado, porque a ingestão não o tinha
  * contado.
  *
- * Mensagem que não está no banco é ignorada: o tique pode chegar antes da
- * mensagem, e a mensagem chega com o próprio status.
+ * O envio do Radar (wa_envios) com o mesmo id anda junto. Isso vale para o
+ * envio de teste, que não vira mensagem de lead e por isso não passa pelo
+ * gatilho da 0043.
+ *
+ * Mensagem que ainda não está no banco fica sem o tique aqui. O tique pode
+ * chegar antes da mensagem (chegou: entregue 0,4 s antes da linha existir), e
+ * a mensagem chega com um status mais atrasado. Por isso, depois de gravar
+ * mensagens nossas, chame aplicarTiquesGuardados(), que relê os tiques que já
+ * vieram pelo webhook.
  */
 export async function aplicarStatus(
   admin: SupabaseClient,
   provider: string,
   tiques: AtualizacaoStatus[],
 ): Promise<ResultadoStatus> {
-  const resultado: ResultadoStatus = { atualizadas: 0, passaramAContar: 0 };
+  const resultado: ResultadoStatus = { atualizadas: 0, passaramAContar: 0, envios: 0 };
   if (tiques.length === 0) return resultado;
 
   // Vários tiques da mesma mensagem: vale o mais avançado.
@@ -543,6 +553,8 @@ export async function aplicarStatus(
     }
   }
 
+  resultado.envios = await aplicarStatusNosEnvios(admin, porId);
+
   // Carimbo do lead: nunca anda para trás.
   for (const [leadId, sentAt] of saidaPorLead) {
     const { error } = await admin
@@ -554,4 +566,84 @@ export async function aplicarStatus(
   }
 
   return resultado;
+}
+
+/**
+ * Anda o status dos envios do Radar que têm esses ids da Evolution. Só para a
+ * frente, pela mesma regra do gatilho. Sem a tabela (sem a migração 0043),
+ * não faz nada.
+ */
+async function aplicarStatusNosEnvios(
+  admin: SupabaseClient,
+  porId: Map<string, StatusEnvio>,
+): Promise<number> {
+  let andaram = 0;
+  const agora = new Date().toISOString();
+  for (const lote of emLotes([...porId.keys()], 200)) {
+    const { data, error } = await admin
+      .from("wa_envios")
+      .select("id, status, provider_message_id")
+      .in("provider_message_id", lote);
+    if (error) {
+      console.error("[ingest] ler envios:", error.message);
+      return andaram;
+    }
+    for (const e of (data ?? []) as { id: string; status: StatusDoEnvio; provider_message_id: string }[]) {
+      const novo = porId.get(e.provider_message_id) as StatusDoEnvio | undefined;
+      if (!novo || !statusDoEnvioAvanca(e.status, novo)) continue;
+      const { error: erro } = await admin
+        .from("wa_envios")
+        .update({ status: novo, status_em: agora })
+        .eq("id", e.id);
+      if (erro) console.error("[ingest] gravar status do envio:", erro.message);
+      else andaram += 1;
+    }
+  }
+  return andaram;
+}
+
+/** Quanto tempo para trás procurar tiques que chegaram antes da mensagem. */
+const JANELA_TIQUES_GUARDADOS_MS = 2 * 24 * 60 * 60_000;
+
+/**
+ * Reaplica tiques que já chegaram pelo webhook ("messages.update") para
+ * mensagens nossas que acabaram de ser gravadas ou enviadas.
+ *
+ * O tique pode chegar antes da própria mensagem: aplicarStatus() não acha a
+ * linha e o tique se perde, e a mensagem entra com um status mais atrasado.
+ * Todo evento do webhook já fica em wa_webhook_events antes de ser
+ * processado, então basta reler os dessas mensagens. Só lê o banco; nada vai
+ * para a Evolution.
+ */
+export async function aplicarTiquesGuardados(
+  admin: SupabaseClient,
+  provider: string,
+  providerMessageIds: string[],
+  lerTiques: (payload: unknown) => AtualizacaoStatus[],
+): Promise<ResultadoStatus | null> {
+  const ids = [...new Set(providerMessageIds.filter(Boolean))];
+  if (ids.length === 0) return null;
+  const desde = new Date(Date.now() - JANELA_TIQUES_GUARDADOS_MS).toISOString();
+  const tiques: AtualizacaoStatus[] = [];
+  for (const lote of emLotes(ids, 100)) {
+    const { data, error } = await admin
+      .from("wa_webhook_events")
+      .select("payload")
+      .eq("provider", provider)
+      .eq("event_type", "messages.update")
+      .gte("received_at", desde)
+      .in("payload->data->>keyId", lote);
+    if (error) {
+      console.error("[ingest] ler tiques guardados:", error.message);
+      return null;
+    }
+    const querem = new Set(lote);
+    for (const linha of (data ?? []) as { payload: unknown }[]) {
+      for (const t of lerTiques(linha.payload)) {
+        if (querem.has(t.providerMessageId)) tiques.push(t);
+      }
+    }
+  }
+  if (tiques.length === 0) return null;
+  return aplicarStatus(admin, provider, tiques);
 }
