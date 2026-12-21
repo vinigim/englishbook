@@ -147,7 +147,7 @@ export function EnviosClient() {
         | null;
       const textos: Record<string, string> = {
         enviado: "Teste enviado pelo servidor. Confira no celular de teste e toque em Conferir status.",
-        ja_enviado: "Este mesmo texto já foi enviado para este número nas últimas 24 h: nada saiu de novo (a trava funcionou).",
+        ja_enviado: "Já enviado: este mesmo texto saiu para este número nas últimas 24 h, e nada saiu de novo (a trava funcionou).",
         pendente_bloqueado: "Há um envio igual sem confirmação: confira no celular antes de reenviar.",
       };
       setAviso({
