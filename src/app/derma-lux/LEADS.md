@@ -930,3 +930,19 @@ Pelo token, a origem é `muse` ou `rotina`, nunca `manual`.
 
 O risco de restrição do número continua o de um provedor não oficial (ver
 "Risco de banimento"): o ganho é a sessão não cair, não um envio "oficial".
+
+### Primeiro contato por especialidade
+
+`primeiroContatoWhatsApp()` (`src/lib/leads/pitch-whatsapp.ts`) monta o
+primeiro contato por regra, sem IA: "Laser CO2 Punto da marca Deka", uma
+frase de uso para a especialidade, "a partir de R$ 1.300 (até 2 horas)", os
+blocos da `TABELA_CO2` como "até X horas" em lista espaçada, entrega,
+instalação e suporte, frete grátis na primeira locação. A ficha de lead nunca
+abordado já abre com ele (a mensagem da IA fica a um toque), e a Fila do dia
+o oferece em "Primeiro contato (WhatsApp)".
+
+A especialidade vem só do campo Especialidade. Oftalmo (inclusive plástica
+ocular/palpebral) → blefaroplastia; dermato → rejuvenescimento/resurfacing,
+cicatrizes e lesões de pele; cirurgia plástica → rejuvenescimento e
+cicatrizes; dentista/HOF → procedimentos da área. Vazia, com "validar", "ou",
+"?" ou duas áreas diferentes → frase genérica, sem citar procedimento.

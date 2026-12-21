@@ -34,6 +34,7 @@ import {
   STATUS_ENVIO_ROTULO,
 } from "@/lib/whatsapp/envio-tipos";
 import { EnviarPeloRadar, type EnvioNaTela } from "./EnviarPeloRadar";
+import { primeiroContatoWhatsApp } from "@/lib/leads/pitch-whatsapp";
 import type { LeadInboxRow } from "../../leads-types";
 import {
   gravarSaidasDaFila,
@@ -568,10 +569,13 @@ function ItemDaFila({
 }
 
 /**
- * O texto que a fila oferece para enviar: o rascunho da IA, com a saudação
- * ajustada à hora. Sem rascunho, vazio (a ficha gera).
+ * O texto que a fila oferece para enviar. Primeiro contato no WhatsApp: a
+ * apresentação por especialidade (regra do dono, sem IA). O resto: o
+ * rascunho da IA, com a saudação ajustada à hora; sem rascunho, vazio (a
+ * ficha gera).
  */
-function mensagemSugerida(row: LeadInboxRow, _secao: Secao): string {
+function mensagemSugerida(row: LeadInboxRow, secao: Secao): string {
+  if (secao === "primeiro_whatsapp") return primeiroContatoWhatsApp(row.lead);
   const rascunho = row.analysis?.draft_message ?? "";
   return rascunho ? ajustarSaudacao(rascunho) : "";
 }
