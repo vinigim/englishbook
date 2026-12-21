@@ -99,9 +99,13 @@ Full documentation in `src/app/derma-lux/LEADS.md`. The short version:
    (`LUX_WHATSAPP`) with the interest pre-written; clicks and replies with the code
    land in `janela_ofertas` (`0023`).
 
-Sending is deliberately **not** wired to the UI. `provider.sendText()` exists but no
-button calls it: bulk sending through an unofficial provider is what gets numbers
-banned, so messages go out through the owner's own WhatsApp.
+Sending goes through the server since `0043`: `enviarWhatsApp()` in
+`src/lib/whatsapp/envio.ts` (route `/api/whatsapp/enviar`) is the ONLY caller of
+`provider.sendText()`. It enforces the release flag and test numbers
+(`wa_envio_config`), the anti-duplicate key (unique `wa_envios.chave`), the
+pending-send block, the daily first-contact limit and the audit log
+(`wa_envios_log`). Never call `sendText()` from anywhere else. See LEADS.md,
+"Envio pelo servidor (0043)".
 
 ### Parâmetros CO2 (laser settings recommender)
 

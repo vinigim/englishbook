@@ -822,7 +822,7 @@ O teste de RLS que mais importa: entre com uma conta que **não** esteja em
 
 ## O que ficou para depois
 
-- Enviar pelo painel (`wa_outbound.channel = 'api'` + `provider.sendText`).
+- ~~Enviar pelo painel~~ — feito na 0043: ver "Envio pelo servidor (0043)".
 - Follow-up automático: o campo `snoozed_until` existe, mas o envio continua
   manual. O `vercel.json` voltou com o cron da Fila do dia; sobra um slot do
   Hobby.
@@ -862,3 +862,71 @@ A tela de divergências lista, sem corrigir nada: marca "por fora" sem
 mensagem no WhatsApp do Radar, mensagem sem confirmação de entrega, mensagem
 pendente ou recusada, e conversas que estão no WhatsApp e não entraram no
 Radar.
+
+
+## Envio pelo servidor (0043)
+
+O Radar passou a ENVIAR, não só preparar. Antes, a mensagem saía pelo
+WhatsApp Web aberto no navegador, e essa sessão caía toda hora (cada janela
+nova virava outro aparelho, a janela expirava, o celular mostrava "Logged
+out"; houve bloqueio por tentativas de vínculo e mensagens presas como
+pendentes). Agora quem envia é o servidor, pela Evolution que já recebe as
+mensagens: depois do toque, a tela pode fechar.
+
+Tudo passa por `enviarWhatsApp()` (`src/lib/whatsapp/envio.ts`). Rotas:
+
+| Rota | Para quê |
+|---|---|
+| `POST /api/whatsapp/enviar` | `{ leadId, texto, origem }` envia; `{ telefone, texto }` só para número de teste |
+| `GET /api/whatsapp/enviar?leadId=` | envios do lead, se é primeiro contato, contador do dia, liberação |
+| `GET /api/whatsapp/envios` | painel: configuração, últimos envios, registro |
+| `POST /api/whatsapp/envios` | `acao: "status"` (confere tiques, só lê), `"liberar"`, `"config"` |
+
+Autenticação: sessão de alguém da `lux_staff`, ou `Authorization: Bearer
+<RADAR_ENVIO_TOKEN>` (Muse ou rotina chamando sem tela; sem a variável na
+Vercel esse caminho fica desligado). Liberar e configurar só com sessão. A
+chave da Evolution fica no servidor; nem ela nem o texto vão para o log.
+
+**Travas, nesta ordem:**
+
+1. **Liberação** (`wa_envio_config.liberado`, começa `false`): até liberar,
+   só os números de teste recebem. Tela "Envios pelo WhatsApp".
+2. **Lead**: sem telefone, sem WhatsApp, número errado, arquivado ou grupo
+   não recebe.
+3. **Anti-duplicado**: chave única = sha256(lead + número sem 9º dígito +
+   texto normalizado + dia de SP). Mesmo texto para o mesmo número nas
+   últimas 24 h volta como `ja_enviado`, com o registro original. Duas
+   tentativas simultâneas: a segunda bate no `unique` e recebe o original.
+4. **Pendente**: envio igual em `enviando`/`pendente` (a Evolution não
+   respondeu, ou respondeu sem tique) bloqueia o mesmo texto até o tique
+   chegar ou alguém conferir a conversa e liberar ("Conferi na conversa,
+   liberar reenvio"; grava quem e por quê, solta a chave). Recusa definitiva
+   da Evolution (4xx) vira `falhou`, solta a chave e permite tentar de novo.
+5. **Limite do dia**: primeiro contato (lead sem nenhuma mensagem e sem
+   "chamei por fora") só até `LIMITE_WHATSAPP_NOVOS` (20), somando os leads
+   novos do dia, os envios de primeiro contato e o "+1 fora do app".
+   Resposta em conversa existente não conta.
+
+**Status de entrega.** A mensagem enviada entra em `wa_messages` na hora
+(com a resposta da Evolution; a Evolution avisa envio pela API com o evento
+SEND_MESSAGE, não MESSAGES_UPSERT). O status anda por qualquer caminho que
+grave em `wa_messages` (webhook `messages.update`, conferência, backfill), e
+o gatilho `wa_messages_status_para_envio` leva ao envio. Como o webhook hoje
+só manda `messages.upsert`, a ficha e a fila conferem os tiques na Evolution
+ao abrir (`atualizarStatusDosEnvios`: lê as 2 páginas mais recentes do
+`findMessages`, onde a Evolution guarda o `MessageUpdate`). Ligando
+MESSAGES_UPDATE (e SEND_MESSAGE) no webhook da Evolution, o status passa a
+chegar sozinho. `lida` = READ/PLAYED; `entregue` = DELIVERY_ACK. Sem tique,
+nunca aparece como entregue.
+
+**Registro** (`wa_envios_log`): enviado, erro, bloqueado_duplicado,
+bloqueado_pendente, bloqueado_limite, bloqueado_liberacao, bloqueado_lead,
+liberado, config — com lead, horário, origem e motivo.
+
+**Quem disparou** (`wa_envios.origem`): `manual`, `muse` ou `rotina`. A Muse
+usa o mesmo login do dono: na tela ela se identifica no seletor "Quem
+dispara" (ou abrindo o Radar com `?agente=muse`, que fica salvo no navegador).
+Pelo token, a origem é `muse` ou `rotina`, nunca `manual`.
+
+O risco de restrição do número continua o de um provedor não oficial (ver
+"Risco de banimento"): o ganho é a sessão não cair, não um envio "oficial".

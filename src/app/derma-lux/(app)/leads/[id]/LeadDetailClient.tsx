@@ -78,6 +78,7 @@ import { BuscarInstagram } from "./BuscarInstagram";
 import { CidadeEspecialidade } from "./CidadeEspecialidade";
 import { OrigemDosDados } from "./OrigemDosDados";
 import { InstagramNaoEncontrado } from "./InstagramNaoEncontrado";
+import { EnviarPeloRadar, type EstadoDoEnvio } from "../EnviarPeloRadar";
 import { TrocarTelefone } from "./TrocarTelefone";
 import { JuntarLead } from "./JuntarLead";
 import { NumeroErrado } from "./NumeroErrado";
@@ -348,6 +349,13 @@ export function LeadDetailClient({
   }
 
   const numero = toWhatsAppNumber(lead.phone_e164);
+  // Envio pelo servidor (Evolution). Disponível = instalado e liberado (ou
+  // número de teste): aí o "Abrir no WhatsApp" sai de cena, porque abrir o
+  // WhatsApp Web era exatamente o que derrubava a sessão.
+  const [envioRadar, setEnvioRadar] = useState<EstadoDoEnvio | null>(null);
+  const radarDisponivel = Boolean(
+    envioRadar?.instalado && (envioRadar.liberado || envioRadar.ehTeste),
+  );
   const linkWhatsApp =
     numero && rascunho.trim()
       ? `https://wa.me/${numero}?text=${encodeURIComponent(rascunho)}`
@@ -581,6 +589,13 @@ export function LeadDetailClient({
         // "Analisar" e "Gerar mensagem assim mesmo": já abre o WhatsApp com o
         // texto. Se a IA não escreveu (aguardar, descartar), não abre nada. Sem
         // WhatsApp confirmado, abrir só levaria ao aviso "isn't on WhatsApp".
+        if (radarDisponivel && abrirWhatsApp && r.rascunho) {
+          return {
+            onde,
+            tipo: "info",
+            texto: "Mensagem gerada abaixo. Confira e toque em \"Enviar pelo WhatsApp\": o servidor envia.",
+          };
+        }
         if (abrirWhatsApp && r.rascunho && whatsapp !== false) {
           const abriu = abrirWhatsAppSozinho(ajustarSaudacao(r.rascunho));
           return {
@@ -1245,8 +1260,9 @@ export function LeadDetailClient({
                 {copiado ? "Copiado!" : "Copiar mensagem"}
               </Button>
 
-              {/* Sem WhatsApp confirmado, o botão só levaria ao aviso do app. */}
-              {linkWhatsApp && whatsapp !== false ? (
+              {/* Sem WhatsApp confirmado, o botão só levaria ao aviso do app.
+                  Com o envio pelo Radar disponível, ele some: quem envia é o servidor. */}
+              {linkWhatsApp && whatsapp !== false && !radarDisponivel ? (
                 <a
                   href={linkWhatsApp}
                   target="_blank"
@@ -1278,6 +1294,15 @@ export function LeadDetailClient({
                 </a>
               ) : null}
             </div>
+
+            {numero && whatsapp !== false ? (
+              <EnviarPeloRadar
+                leadId={lead.id}
+                texto={rascunho}
+                aoMudarEstado={setEnvioRadar}
+                aoEnviar={() => router.refresh()}
+              />
+            ) : null}
 
             {/* Celular só ganha a linha quando há algo a dizer: "com WhatsApp,
                 já há conversa" repetido em todo celular seria ruído. */}
@@ -1490,6 +1515,7 @@ const STATUS_TIQUE: Record<NonNullable<WaMessage["status"]>, string> = {
   pendente: "🕓 pendente",
   enviada: "✓ enviada",
   entregue: "✓✓ entregue",
+  lida: "✓✓ lida",
   falhou: "⚠ falhou",
 };
 

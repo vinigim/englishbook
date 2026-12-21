@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
@@ -27,7 +27,13 @@ import {
   type Secao,
   type TipoLimite,
 } from "../../fila-do-dia";
-import { leadDisplayName } from "../../leads-shared";
+import { ajustarSaudacao, leadDisplayName, temWhatsApp } from "../../leads-shared";
+import {
+  envioSemConfirmacao,
+  STATUS_ENVIO_EXPLICACAO,
+  STATUS_ENVIO_ROTULO,
+} from "@/lib/whatsapp/envio-tipos";
+import { EnviarPeloRadar, type EnvioNaTela } from "./EnviarPeloRadar";
 import type { LeadInboxRow } from "../../leads-types";
 import {
   gravarSaidasDaFila,
@@ -95,6 +101,48 @@ export function FilaDoDia({
 
   const nunca = useMemo(() => contarNuncaAbordados(rows), [rows]);
 
+  // Último envio pelo Radar de cada lead, para a fila mostrar o status real
+  // (o mesmo da Evolution). Envio sem confirmação de hoje faz uma conferência
+  // dos tiques na Evolution ao abrir, uma vez.
+  const [ultimoEnvio, setUltimoEnvio] = useState<Record<string, EnvioNaTela>>({});
+  const carregarEnvios = useCallback(async (conferir: boolean) => {
+    try {
+      if (conferir) {
+        await fetch("/api/whatsapp/envios", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ acao: "status" }),
+        });
+      }
+      const res = await fetch("/api/whatsapp/envios", { cache: "no-store" });
+      if (!res.ok) return [];
+      const d = (await res.json()) as { envios?: (EnvioNaTela & { lead_id: string | null })[] };
+      const mapa: Record<string, EnvioNaTela> = {};
+      for (const e of d.envios ?? []) {
+        if (e.lead_id && !mapa[e.lead_id]) mapa[e.lead_id] = e;
+      }
+      setUltimoEnvio(mapa);
+      return d.envios ?? [];
+    } catch {
+      return [];
+    }
+  }, []);
+  useEffect(() => {
+    void (async () => {
+      const envios = await carregarEnvios(false);
+      const hoje = Date.now() - 24 * 60 * 60_000;
+      if (
+        envios.some(
+          (e) =>
+            ["enviando", "pendente", "enviada", "entregue"].includes(e.status) &&
+            new Date(e.criado_em).getTime() > hoje,
+        )
+      ) {
+        await carregarEnvios(true);
+      }
+    })();
+  }, [carregarEnvios]);
+
   if (!fila) {
     return (
       <div className="mb-6 border border-line bg-paper p-4">
@@ -159,6 +207,11 @@ export function FilaDoDia({
               feitos={f}
               aberta={secao === primeiraAberta}
               aoTirar={(leadId, motivo) => setLocais((m) => ({ ...m, [leadId]: motivo }))}
+              ultimoEnvio={ultimoEnvio}
+              aoEnviar={() => {
+                void carregarEnvios(false);
+                router.refresh();
+              }}
             />
           ))}
         </div>
@@ -331,12 +384,16 @@ function SecaoFila({
   feitos,
   aberta,
   aoTirar,
+  ultimoEnvio,
+  aoEnviar,
 }: {
   secao: Secao;
   itens: ItemTela[];
   feitos: number;
   aberta: boolean;
   aoTirar: (leadId: string, motivo: MotivoSaida) => void;
+  ultimoEnvio: Record<string, EnvioNaTela>;
+  aoEnviar: () => void;
 }) {
   const completa = feitos === itens.length;
   return (
@@ -353,7 +410,13 @@ function SecaoFila({
       <p className="text-xs text-muted mt-1">{SECAO_DICA[secao]}</p>
       <ul className="mt-2 space-y-1">
         {itens.map((item) => (
-          <ItemDaFila key={item.leadId} item={item} aoTirar={aoTirar} />
+          <ItemDaFila
+            key={item.leadId}
+            item={item}
+            aoTirar={aoTirar}
+            envio={ultimoEnvio[item.leadId] ?? null}
+            aoEnviar={aoEnviar}
+          />
         ))}
       </ul>
     </details>
@@ -363,13 +426,29 @@ function SecaoFila({
 function ItemDaFila({
   item,
   aoTirar,
+  envio,
+  aoEnviar,
 }: {
   item: ItemTela;
   aoTirar: (leadId: string, motivo: MotivoSaida) => void;
+  envio: EnvioNaTela | null;
+  aoEnviar: () => void;
 }) {
   const router = useRouter();
   const [salvando, startSalvar] = useTransition();
   const [erro, setErro] = useState<string | null>(null);
+  const [abrirEnvio, setAbrirEnvio] = useState(false);
+  const [texto, setTexto] = useState("");
+  const podeWhatsApp = Boolean(
+    item.row?.lead.phone_e164 && item.row && temWhatsApp(item.row.lead) !== false,
+  );
+
+  function alternarEnvio() {
+    if (!abrirEnvio && !texto && item.row) {
+      setTexto(mensagemSugerida(item.row, item.secao));
+    }
+    setAbrirEnvio((v) => !v);
+  }
 
   function tirar(motivo: MotivoManual) {
     setErro(null);
@@ -414,10 +493,34 @@ function ItemDaFila({
         >
           #{item.leadId.slice(0, 8)}
         </span>
+        {envio ? (
+          <span
+            className={cn(
+              "text-xs shrink-0",
+              envioSemConfirmacao(envio) || envio.status === "falhou"
+                ? "text-accent font-medium"
+                : "text-muted",
+            )}
+            title={STATUS_ENVIO_EXPLICACAO[envio.status]}
+          >
+            {envioSemConfirmacao(envio)
+              ? "envio pendente, confira antes de reenviar"
+              : STATUS_ENVIO_ROTULO[envio.status]}
+          </span>
+        ) : null}
         {item.feito && item.motivo ? (
           <span className="text-xs text-muted shrink-0">{MOTIVO_SAIDA_LABEL[item.motivo]}</span>
         ) : item.etapa ? (
           <span className="text-xs text-muted shrink-0">{item.etapa}</span>
+        ) : null}
+        {!item.feito && item.row && podeWhatsApp ? (
+          <button
+            type="button"
+            onClick={alternarEnvio}
+            className="ml-auto shrink-0 text-xs text-ink border border-line px-1.5 py-0.5 hover:border-ink"
+          >
+            {abrirEnvio ? "Fechar" : "Enviar…"}
+          </button>
         ) : null}
         {!item.feito && item.row ? (
           <select
@@ -428,7 +531,10 @@ function ItemDaFila({
               const v = e.target.value as MotivoManual;
               if (v) tirar(v);
             }}
-            className="ml-auto shrink-0 text-xs text-muted bg-transparent border border-line px-1 py-0.5 disabled:opacity-50"
+            className={cn(
+              "shrink-0 text-xs text-muted bg-transparent border border-line px-1 py-0.5 disabled:opacity-50",
+              !podeWhatsApp && "ml-auto",
+            )}
           >
             <option value="">{salvando ? "Salvando…" : "Tirar da fila…"}</option>
             {MOTIVOS_MANUAIS.map((m) => (
@@ -440,6 +546,32 @@ function ItemDaFila({
         ) : null}
       </div>
       {erro ? <p className="text-xs text-accent font-medium ml-6">{erro}</p> : null}
+      {abrirEnvio && item.row ? (
+        <div className="ml-6 mt-1">
+          <textarea
+            value={texto}
+            onChange={(e) => setTexto(e.target.value)}
+            rows={6}
+            placeholder="Sem mensagem pronta para este lead. Escreva aqui ou abra a ficha para gerar."
+            className="w-full px-2 py-1 text-base sm:text-sm bg-paper border border-line focus:border-ink focus:outline-none resize-y"
+          />
+          <EnviarPeloRadar
+            leadId={item.leadId}
+            texto={texto}
+            compacto
+            aoEnviar={aoEnviar}
+          />
+        </div>
+      ) : null}
     </li>
   );
+}
+
+/**
+ * O texto que a fila oferece para enviar: o rascunho da IA, com a saudação
+ * ajustada à hora. Sem rascunho, vazio (a ficha gera).
+ */
+function mensagemSugerida(row: LeadInboxRow, _secao: Secao): string {
+  const rascunho = row.analysis?.draft_message ?? "";
+  return rascunho ? ajustarSaudacao(rascunho) : "";
 }

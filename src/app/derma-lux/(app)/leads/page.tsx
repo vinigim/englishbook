@@ -140,6 +140,12 @@ export default async function LeadsPage() {
               Divergências do WhatsApp
             </Link>
             <Link
+              href="/derma-lux/leads/envios"
+              className="text-sm text-muted hover:text-ink underline transition-colors"
+            >
+              Envios pelo WhatsApp
+            </Link>
+            <Link
               href="/derma-lux/leads/duplicados"
               className="text-sm text-muted hover:text-ink underline transition-colors"
             >

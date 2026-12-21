@@ -17,6 +17,8 @@ import {
   type WhatsAppProvider,
   type AtualizacaoStatus,
   type StatusEnvio,
+  type ResultadoEnvio,
+  ErroDeEnvio,
 } from "./provider";
 
 /**
@@ -581,7 +583,10 @@ export function createEvolutionProvider(): WhatsAppProvider {
 
       const evento = str(p.event);
       // Só mensagens interessam. Presença, contatos e afins são ruído.
-      if (evento && !evento.startsWith("messages.")) return null;
+      // "send.message" é a mensagem enviada pela própria API (o envio pelo
+      // Radar): só chega se o evento SEND_MESSAGE estiver ligado no webhook,
+      // e é tratada como mensagem nova. O envio já a grava; aqui é reserva.
+      if (evento && !evento.startsWith("messages.") && evento !== "send.message") return null;
 
       // Tique novo (enviada, entregue, falhou): um id por mensagem e status,
       // para o mesmo tique reenviado não ser processado duas vezes.
@@ -689,13 +694,61 @@ export function createEvolutionProvider(): WhatsAppProvider {
       return buscarPagina(page, pageSize);
     },
 
-    async sendText(phoneE164, text) {
+    /**
+     * Envia pela instância conectada.
+     *
+     * Não usa `call()` porque aqui o tipo de falha decide o que a tela mostra:
+     *  - 4xx: a Evolution recusou (número sem WhatsApp, chave ou instância
+     *    errada). Nada saiu, dá para corrigir e tentar de novo.
+     *  - 5xx, tempo esgotado, rede: NÃO se sabe se saiu. O envio fica
+     *    pendente e o reenvio igual é bloqueado até alguém conferir.
+     *
+     * A chave da API vai só no cabeçalho e nunca entra em mensagem de erro.
+     */
+    async sendText(phoneE164, text): Promise<ResultadoEnvio> {
       const cfg = readConfig();
-      const data = await call<{ key?: { id?: string } }>(
-        `/message/sendText/${cfg.instance}`,
-        { method: "POST", body: { number: phoneE164, text } },
-      );
-      return { providerMessageId: data?.key?.id ?? "" };
+      let res: Response;
+      try {
+        res = await fetch(`${cfg.baseUrl}/message/sendText/${cfg.instance}`, {
+          method: "POST",
+          headers: { apikey: cfg.apiKey, "content-type": "application/json" },
+          body: JSON.stringify({ number: phoneE164, text }),
+          cache: "no-store",
+          signal: AbortSignal.timeout(25_000),
+        });
+      } catch (err) {
+        const tempo = err instanceof Error && err.name === "TimeoutError";
+        throw new ErroDeEnvio(
+          tempo
+            ? "A Evolution não respondeu em 25 s. A mensagem pode ter saído."
+            : "Sem conexão com a Evolution. A mensagem pode ter saído.",
+          false,
+        );
+      }
+
+      if (!res.ok) {
+        const corpo = (await res.text().catch(() => "")).slice(0, 300);
+        throw new ErroDeEnvio(
+          `Evolution respondeu ${res.status}${corpo ? `: ${corpo}` : ""}`,
+          res.status >= 400 && res.status < 500,
+        );
+      }
+
+      const data = (await res.json().catch(() => null)) as EvolutionRawMessage | null;
+      const id = data?.key?.id ?? "";
+      if (!id) {
+        // Resposta 2xx sem id: provavelmente saiu, mas não há como acompanhar.
+        throw new ErroDeEnvio("A Evolution aceitou, mas não devolveu o id da mensagem.", false);
+      }
+      const bruto =
+        data?.status == null ? null : String(data.status).toUpperCase();
+      return {
+        providerMessageId: id,
+        status: statusDoWhatsApp(data?.status),
+        statusBruto: bruto,
+        // A resposta é a própria mensagem no formato do Baileys, com fromMe.
+        mensagem: data ? normalizeOne({ ...data, key: { ...data.key, fromMe: true } }) : null,
+      };
     },
 
     async nomesPorLid(): Promise<Record<string, string[]>> {

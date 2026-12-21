@@ -149,9 +149,15 @@ export function createMockProvider(): WhatsAppProvider {
       };
     },
 
-    async sendText(phoneE164, text) {
-      console.log(`[wa-mock] enviaria para ${phoneE164}: ${text.slice(0, 80)}…`);
-      return { providerMessageId: `mock-${Date.now()}` };
+    async sendText(_phoneE164, text) {
+      // Sem o telefone no log: o mock roda na mesma Vercel dos logs reais.
+      console.log(`[wa-mock] enviaria ${text.length} caracteres`);
+      return {
+        providerMessageId: `mock-${Date.now()}`,
+        status: "pendente",
+        statusBruto: "PENDING",
+        mensagem: null,
+      };
     },
 
     /** Tem WhatsApp quem aparece nas fixtures; o resto, não. */

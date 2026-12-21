@@ -132,7 +132,7 @@ export type WaMessage = {
   media_mime: string | null;
   sent_at: string;
   /** Só mensagens nossas do WhatsApp (0039). Ausente antes da migração. */
-  status?: "pendente" | "enviada" | "entregue" | "falhou" | null;
+  status?: "pendente" | "enviada" | "entregue" | "lida" | "falhou" | null;
 };
 
 export type LeadAnalysis = {
