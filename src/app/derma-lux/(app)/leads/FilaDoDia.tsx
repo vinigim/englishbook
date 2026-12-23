@@ -304,7 +304,7 @@ function horaSP(iso: string): string {
   });
 }
 
-function LimitesDoDia({ limites }: { limites: LimitesHoje }) {
+export function LimitesDoDia({ limites }: { limites: LimitesHoje }) {
   const router = useRouter();
   const [pendente, start] = useTransition();
   const [erro, setErro] = useState<string | null>(null);

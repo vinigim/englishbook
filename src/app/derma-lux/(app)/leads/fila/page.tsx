@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import {
   contarLimitesHoje,
   getFilaDoDia,
@@ -5,7 +6,7 @@ import {
   resolverAusentesDaFila,
 } from "../../../leads-data";
 import { SECOES } from "../../../fila-do-dia";
-import { FilaDoDia } from "../FilaDoDia";
+import { FilaDoDia, LimitesDoDia } from "../FilaDoDia";
 import { paraALista } from "../para-a-lista";
 
 export const dynamic = "force-dynamic";
@@ -23,7 +24,10 @@ export const metadata = {
  * e enviados ao navegador, então cada toque recarrega só eles.
  */
 export default async function FilaPage() {
-  const [fila, limites] = await Promise.all([getFilaDoDia(), contarLimitesHoje()]);
+  // Os limites do dia (directs, follows, WhatsApp novos) fazem uma contagem por
+  // lead chamado hoje. Eles chegam em seguida, num bloco à parte, para a fila
+  // não esperar por eles (#192: a primeira carga passava de 20 s).
+  const fila = await getFilaDoDia();
   const ids = fila
     ? Array.from(new Set(SECOES.flatMap((s) => (fila.secoes[s] ?? []).map((i) => i.leadId))))
     : [];
@@ -36,7 +40,21 @@ export default async function FilaPage() {
   return (
     <div>
       <h1 className="font-display text-3xl text-ink tracking-tight mb-6">Fila do dia</h1>
-      <FilaDoDia fila={filaResolvida} rows={paraALista(rows)} limites={limites} leve />
+      <Suspense
+        fallback={<p className="text-sm text-muted mb-3">Contando os limites do dia…</p>}
+      >
+        <LimitesAoVivo />
+      </Suspense>
+      <FilaDoDia fila={filaResolvida} rows={paraALista(rows)} leve />
+    </div>
+  );
+}
+
+async function LimitesAoVivo() {
+  const limites = await contarLimitesHoje();
+  return (
+    <div className="mb-3 border border-line bg-paper px-4 pb-3">
+      <LimitesDoDia limites={limites} />
     </div>
   );
 }
