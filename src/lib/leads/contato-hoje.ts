@@ -54,7 +54,24 @@ export function mensagemJaEnviada(
   for (let i = mensagens.length - 1; i >= 0; i--) {
     const m = mensagens[i];
     if (m.direction !== "out" || !m.body) continue;
-    if (normalizar(m.body) === alvo) return m;
+    const enviado = normalizar(m.body);
+    if (enviado === alvo || parecidas(enviado, alvo)) return m;
   }
   return null;
+}
+
+/**
+ * "Substancialmente igual" (#187): a mesma mensagem com o nome trocado, uma
+ * palavra a mais ou a saudação mudada. Compara o conjunto de palavras de 3+
+ * letras: 85% ou mais em comum, nos dois sentidos, conta como repetida.
+ * Textos curtos ficam de fora (a comparação exata acima cuida deles).
+ */
+function parecidas(a: string, b: string): boolean {
+  const palavras = (t: string) => new Set(t.split(" ").filter((w) => w.length >= 3));
+  const pa = palavras(a);
+  const pb = palavras(b);
+  if (pa.size < 8 || pb.size < 8) return false;
+  let comuns = 0;
+  for (const w of pa) if (pb.has(w)) comuns += 1;
+  return comuns / pa.size >= 0.85 && comuns / pb.size >= 0.85;
 }
