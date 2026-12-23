@@ -352,9 +352,8 @@ const LOCAL_BR = {
 } as const;
 
 /**
- * `modelo`: Haiku na busca em lote (volume, custo) e Sonnet na ficha, onde o
- * dono busca um lead de cada vez e paga mais por um julgamento melhor dos
- * candidatos. Quem escolhe é a rota.
+ * `modelo`: hoje a ficha e o lote usam o Haiku (`INSTAGRAM_LOTE_MODEL`). O
+ * parâmetro fica para testes de outro modelo; quem escolhe é a rota.
  */
 export async function buscarInstagram(
   dados: DadosParaBusca,

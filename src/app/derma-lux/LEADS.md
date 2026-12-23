@@ -362,10 +362,12 @@ login para IP de datacenter. Nome com médicos entre parênteses ("Clínica X
   @ marcado, mesmo que a planilha traga outro. Sem a migração, as duas pontas
   seguem funcionando com a regra antiga (a planilha manda).
 
-**Modelo:** a busca da ficha usa o Sonnet (`DRAFT_MODEL`), um lead por vez,
-para julgar melhor os candidatos; a busca em lote manda `lote: true` e usa o
-Haiku 5.5 (`INSTAGRAM_LOTE_MODEL`, separado da triagem para poder trocar
-sozinho), mais barato, porque roda em dezenas de leads. Em 23/10/2026 o Haiku
+**Modelo:** a ficha e o lote usam o Haiku 5.5 (`INSTAGRAM_LOTE_MODEL`,
+separado da triagem para poder trocar sozinho); `lote: true` só muda a origem
+gravada no gasto. Até 23/12/2026 a ficha usava o Sonnet. No teste da issue 185
+(10 leads com @ já escolhido, mesmos dados), o Haiku acertou 5 e o Sonnet 6,
+com o Haiku a US$ 0,055 por busca contra US$ 0,18, e o dono escolheu só o
+Haiku. Em 23/10/2026 o Haiku
 4.5 e o 5.5 buscaram os mesmos 14 leads: nenhum dos dois achou perfil, e o 5.5
 saiu ~25% mais barato (US$ 0,043 contra 0,058 por lead). A maior parte do
 custo são as pesquisas na web (US$ 0,01 cada), iguais em qualquer modelo. O
