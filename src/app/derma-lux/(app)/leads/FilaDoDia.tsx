@@ -23,6 +23,7 @@ import {
   type LeadAusente,
   type LimitesHoje,
   type MotivoManual,
+  type NuncaAbordados,
   type MotivoSaida,
   type Secao,
   type TipoLimite,
@@ -57,11 +58,18 @@ export function FilaDoDia({
   fila,
   rows,
   limites,
+  leve = false,
 }: {
   fila: Fila | null;
   rows: LeadInboxRow[];
   /** Directs, follows e WhatsApp novos de hoje, contados no banco (`contarLimitesHoje`). */
   limites?: LimitesHoje;
+  /**
+   * Página só da fila (#187, item 2): `rows` traz apenas os leads da fila, então
+   * a contagem de nunca abordados (que precisa da base toda) não aparece, e o
+   * link aponta de volta para o Radar completo.
+   */
+  leve?: boolean;
 }) {
   const router = useRouter();
   const [montando, startMontar] = useTransition();
@@ -100,7 +108,10 @@ export function FilaDoDia({
     void gravarSaidasDaFila(novos);
   }, [secoes]);
 
-  const nunca = useMemo(() => contarNuncaAbordados(rows), [rows]);
+  const nunca = useMemo<NuncaAbordados | null>(
+    () => (leve ? null : contarNuncaAbordados(rows)),
+    [rows, leve],
+  );
 
   // Último envio pelo Radar de cada lead, para a fila mostrar o status real
   // (o mesmo da Evolution). Envio sem confirmação de hoje faz uma conferência
@@ -144,6 +155,24 @@ export function FilaDoDia({
     })();
   }, [carregarEnvios]);
 
+  // Envio recente ainda sem confirmação: relê os status a cada 5 s por até
+  // 3 min, para o selo "envio pendente" virar "enviada/entregue" sozinho
+  // assim que o webhook da Evolution confirmar (e não induzir reenvio).
+  const [acompanharDesde, setAcompanharDesde] = useState<number | null>(null);
+  const envioAberto = Object.values(ultimoEnvio).some(
+    (e) => envioSemConfirmacao(e) && Date.now() - new Date(e.criado_em).getTime() < 10 * 60_000,
+  );
+  useEffect(() => {
+    if (envioAberto) setAcompanharDesde((d) => d ?? Date.now());
+    else setAcompanharDesde(null);
+  }, [envioAberto]);
+  useEffect(() => {
+    if (acompanharDesde === null || !envioAberto) return;
+    if (Date.now() - acompanharDesde > 3 * 60_000) return;
+    const t = window.setTimeout(() => void carregarEnvios(false), 5_000);
+    return () => window.clearTimeout(t);
+  }, [acompanharDesde, envioAberto, ultimoEnvio, carregarEnvios]);
+
   if (!fila) {
     return (
       <div className="mb-6 border border-line bg-paper p-4">
@@ -185,6 +214,16 @@ export function FilaDoDia({
         </p>
         <p className="text-sm text-muted">
           {feitos} de {total} feitos
+          {" · "}
+          {leve ? (
+            <Link href="/derma-lux/leads" className="underline text-ink">
+              Radar completo
+            </Link>
+          ) : (
+            <Link href="/derma-lux/leads/fila" className="underline text-ink">
+              Abrir só a fila (mais leve)
+            </Link>
+          )}
         </p>
       </div>
       <div className="h-1 bg-line mt-2" aria-hidden>
@@ -218,6 +257,7 @@ export function FilaDoDia({
         </div>
       )}
 
+      {nunca ? (
       <p className="text-sm text-muted mt-3">
         Nunca abordados: {nunca.total}. Com WhatsApp confirmado {nunca.comWhatsApp}
         {" · "}só Instagram {nunca.soInstagram}
@@ -225,6 +265,7 @@ export function FilaDoDia({
         {" · "}sem canal {nunca.semCanal}
         {nunca.semCanal ? " (não entram na fila)" : ""}.
       </p>
+      ) : null}
 
       {fila.locacoes_7d > 0 ? (
         <p className="text-sm text-muted mt-3">
@@ -443,6 +484,7 @@ function ItemDaFila({
   const podeWhatsApp = Boolean(
     item.row?.lead.phone_e164 && item.row && temWhatsApp(item.row.lead) !== false,
   );
+  const jaRespondeu = item.row ? respostaHumanaRegistrada(item.row) : false;
 
   function alternarEnvio() {
     if (!abrirEnvio && !texto && item.row) {
@@ -494,6 +536,14 @@ function ItemDaFila({
         >
           #{item.leadId.slice(0, 8)}
         </span>
+        {jaRespondeu && !item.feito ? (
+          <span
+            className="text-xs text-accent font-medium shrink-0"
+            title="Há resposta humana registrada na ficha. Leia a conversa antes de enviar qualquer texto."
+          >
+            já respondeu, leia a conversa
+          </span>
+        ) : null}
         {envio ? (
           <span
             className={cn(
@@ -549,6 +599,12 @@ function ItemDaFila({
       {erro ? <p className="text-xs text-accent font-medium ml-6">{erro}</p> : null}
       {abrirEnvio && item.row ? (
         <div className="ml-6 mt-1">
+          {jaRespondeu ? (
+            <p className="text-xs text-accent font-medium mb-1" role="alert">
+              Este lead já respondeu (resposta humana registrada na ficha). A fila não
+              sugere texto aqui: leia a conversa na ficha antes de escrever.
+            </p>
+          ) : null}
           <textarea
             value={texto}
             onChange={(e) => setTexto(e.target.value)}
@@ -569,12 +625,32 @@ function ItemDaFila({
 }
 
 /**
+ * Já existe resposta humana registrada nesta conversa? Vale a marca do dono na
+ * ficha ("Resposta humana", 0029) ou, sem marca, uma mensagem dele depois do
+ * nosso último contato por fora que não parece robô da clínica. Serve para a
+ * fila avisar antes de oferecer um texto que sairia por cima de uma conversa
+ * já respondida (#187, item 4).
+ */
+function respostaHumanaRegistrada(row: LeadInboxRow): boolean {
+  const { lead } = row;
+  if (lead.resposta_manual === "humana") return true;
+  if (lead.resposta_manual) return false;
+  if (!lead.contato_fora_em || !lead.last_inbound_at) return false;
+  return (
+    new Date(lead.last_inbound_at).getTime() > new Date(lead.contato_fora_em).getTime() &&
+    !row.respostaAutomatica
+  );
+}
+
+/**
  * O texto que a fila oferece para enviar. Primeiro contato no WhatsApp: a
  * apresentação por especialidade (regra do dono, sem IA). O resto: o
  * rascunho da IA, com a saudação ajustada à hora; sem rascunho, vazio (a
  * ficha gera).
  */
 function mensagemSugerida(row: LeadInboxRow, secao: Secao): string {
+  // Conversa já respondida: nada de texto pronto por cima dela.
+  if (respostaHumanaRegistrada(row)) return "";
   if (secao === "primeiro_whatsapp") return primeiroContatoWhatsApp(row.lead);
   const rascunho = row.analysis?.draft_message ?? "";
   return rascunho ? ajustarSaudacao(rascunho) : "";
