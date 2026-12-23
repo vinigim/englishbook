@@ -123,7 +123,7 @@ export function EnviosClient() {
         r?.ok
           ? {
               tipo: "ok",
-              texto: `${r.conferidos} envio(s) conferido(s) na Evolution, ${r.atualizados} com status novo${r.naoEncontrados ? `, ${r.naoEncontrados} não encontrado(s) nas mensagens recentes` : ""}.`,
+              texto: `${r.conferidos} envio(s) conferido(s) na Evolution, ${r.atualizados} com status novo${r.naoEncontrados ? `, ${r.naoEncontrados} não encontrado(s) nas mensagens recentes` : ""}.${r.atualizados === 0 ? " Nada mudou: a lista acima já estava em dia (os avisos automáticos da Evolution atualizam sozinhos)." : ""}`,
             }
           : { tipo: "erro", texto: (r && "error" in r && r.error) || "Não consegui conferir." },
       );
@@ -171,6 +171,9 @@ export function EnviosClient() {
   }
 
   const primeiros = painel.primeirosHoje;
+  // Status atual de cada envio (o webhook da Evolution atualiza wa_envios),
+  // para o Registro mostrar ao lado do status gravado na hora do envio (#192).
+  const statusAtual = new Map((painel.envios ?? []).map((e) => [e.id, e.status]));
 
   return (
     <div className="space-y-8">
@@ -313,6 +316,8 @@ export function EnviosClient() {
         <h2 className="font-display text-xl text-ink">Registro</h2>
         <p className="text-xs text-muted">
           Cada envio, tentativa bloqueada e erro, com lead, horário e motivo. Sem o texto da mensagem.
+          O registro guarda o status que a Evolution deu na hora do envio e não muda; ao lado,
+          &ldquo;agora&rdquo; mostra o status atual, o mesmo da lista acima.
         </p>
         <ul className="text-sm divide-y divide-line border-y border-line">
           {(painel.log ?? []).map((l) => (
@@ -332,8 +337,15 @@ export function EnviosClient() {
               ) : null}
               <span className="text-muted">
                 {l.origem ? `${l.origem} · ` : ""}
-                {l.motivo ?? ""}
+                {l.evento === "enviado" && l.motivo
+                  ? l.motivo.replace("Evolution:", "Evolution no envio:")
+                  : (l.motivo ?? "")}
               </span>
+              {l.evento === "enviado" && l.envio_id && statusAtual.get(l.envio_id) ? (
+                <span title={STATUS_ENVIO_EXPLICACAO[statusAtual.get(l.envio_id)!]}>
+                  · agora: <strong>{STATUS_ENVIO_ROTULO[statusAtual.get(l.envio_id)!]}</strong>
+                </span>
+              ) : null}
             </li>
           ))}
         </ul>
