@@ -40,7 +40,10 @@ export const TRIAGE_MODEL =
   process.env.LEAD_TRIAGE_MODEL ?? "claude-haiku-5-5";
 
 /**
- * Busca de Instagram em lote. Separada da triagem para poder trocar sozinha.
+ * Busca de Instagram, na ficha e em lote (desde 23/12/2026 a ficha também usa
+ * este; antes usava o Sonnet). Separada da triagem para poder trocar sozinha.
+ * Teste da issue 185 (10 leads com @ já escolhido): Haiku 5.5 acertou 5,
+ * Sonnet 5.5 acertou 6; US$ 0,055 contra 0,18 por busca.
  * Em 23/10/2026 os dois Haiku buscaram os mesmos 14 leads difíceis: nenhum
  * achou perfil, e o 5.5 saiu ~25% mais barato (US$ 0,043 contra 0,058 por
  * lead). A maior parte do custo são as pesquisas na web, iguais nos dois.

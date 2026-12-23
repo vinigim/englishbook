@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { DRAFT_MODEL, INSTAGRAM_LOTE_MODEL, isAiConfigured } from "@/lib/ai/anthropic";
+import { INSTAGRAM_LOTE_MODEL, isAiConfigured } from "@/lib/ai/anthropic";
 import { buscarInstagram } from "@/lib/ai/buscar-instagram";
 import {
   extraFields,
@@ -39,9 +39,11 @@ const bodySchema = z.object({
    */
   excluir: z.array(z.string().max(200)).max(20).optional(),
   /**
-   * Busca em lote do Radar: usa o Haiku, barato, porque roda em dezenas de
-   * leads. Sem isto (a ficha), usa o Sonnet: um lead por vez, e o dono pediu o
-   * julgamento melhor ali.
+   * Busca em lote do Radar. Só muda a origem gravada em `wa_instagram_buscas`
+   * ("lote" ou "ficha"): desde 23/12/2026 as duas usam o Haiku
+   * (`INSTAGRAM_LOTE_MODEL`). No teste da issue 185, nos mesmos 10 leads, o
+   * Haiku acertou 5 e o Sonnet 6, e o Haiku saiu ~70% mais barato por busca;
+   * o dono escolheu o Haiku também na ficha.
    */
   lote: z.boolean().optional(),
 });
@@ -156,7 +158,7 @@ export async function POST(
       extras,
       crms,
       excluir,
-    }, parsed.data.lote ? INSTAGRAM_LOTE_MODEL : DRAFT_MODEL);
+    }, INSTAGRAM_LOTE_MODEL);
     console.log(
       `[buscar-instagram] lead ${id} (${resultado.modelo}): ${resultado.candidatos.length} candidato(s), ${resultado.pesquisas} pesquisa(s), US$ ${resultado.custoUsd}`,
     );
