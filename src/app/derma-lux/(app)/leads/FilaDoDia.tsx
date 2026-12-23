@@ -461,6 +461,7 @@ function ItemDaFila({
   const podeWhatsApp = Boolean(
     item.row?.lead.phone_e164 && item.row && temWhatsApp(item.row.lead) !== false,
   );
+  const jaRespondeu = item.row ? respostaHumanaRegistrada(item.row) : false;
 
   function alternarEnvio() {
     if (!abrirEnvio && !texto && item.row) {
@@ -512,6 +513,14 @@ function ItemDaFila({
         >
           #{item.leadId.slice(0, 8)}
         </span>
+        {jaRespondeu && !item.feito ? (
+          <span
+            className="text-xs text-accent font-medium shrink-0"
+            title="Há resposta humana registrada na ficha. Leia a conversa antes de enviar qualquer texto."
+          >
+            já respondeu, leia a conversa
+          </span>
+        ) : null}
         {envio ? (
           <span
             className={cn(
@@ -567,6 +576,12 @@ function ItemDaFila({
       {erro ? <p className="text-xs text-accent font-medium ml-6">{erro}</p> : null}
       {abrirEnvio && item.row ? (
         <div className="ml-6 mt-1">
+          {jaRespondeu ? (
+            <p className="text-xs text-accent font-medium mb-1" role="alert">
+              Este lead já respondeu (resposta humana registrada na ficha). A fila não
+              sugere texto aqui: leia a conversa na ficha antes de escrever.
+            </p>
+          ) : null}
           <textarea
             value={texto}
             onChange={(e) => setTexto(e.target.value)}
@@ -587,12 +602,32 @@ function ItemDaFila({
 }
 
 /**
+ * Já existe resposta humana registrada nesta conversa? Vale a marca do dono na
+ * ficha ("Resposta humana", 0029) ou, sem marca, uma mensagem dele depois do
+ * nosso último contato por fora que não parece robô da clínica. Serve para a
+ * fila avisar antes de oferecer um texto que sairia por cima de uma conversa
+ * já respondida (#187, item 4).
+ */
+function respostaHumanaRegistrada(row: LeadInboxRow): boolean {
+  const { lead } = row;
+  if (lead.resposta_manual === "humana") return true;
+  if (lead.resposta_manual) return false;
+  if (!lead.contato_fora_em || !lead.last_inbound_at) return false;
+  return (
+    new Date(lead.last_inbound_at).getTime() > new Date(lead.contato_fora_em).getTime() &&
+    !row.respostaAutomatica
+  );
+}
+
+/**
  * O texto que a fila oferece para enviar. Primeiro contato no WhatsApp: a
  * apresentação por especialidade (regra do dono, sem IA). O resto: o
  * rascunho da IA, com a saudação ajustada à hora; sem rascunho, vazio (a
  * ficha gera).
  */
 function mensagemSugerida(row: LeadInboxRow, secao: Secao): string {
+  // Conversa já respondida: nada de texto pronto por cima dela.
+  if (respostaHumanaRegistrada(row)) return "";
   if (secao === "primeiro_whatsapp") return primeiroContatoWhatsApp(row.lead);
   const rascunho = row.analysis?.draft_message ?? "";
   return rascunho ? ajustarSaudacao(rascunho) : "";
