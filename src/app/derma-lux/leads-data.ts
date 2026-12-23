@@ -117,6 +117,27 @@ export async function getLeadsInbox(
     if (!data || data.length < ate - de + 1) break;
   }
 
+  return montarLinhasDoRadar(supabase, leads);
+}
+
+/**
+ * Só os leads destes ids, montados como na lista do Radar (#187, item 2).
+ * A página da fila usa isto para não baixar a base inteira a cada toque.
+ * Lead arquivado fica de fora, como na lista.
+ */
+export async function getLeadsInboxPorIds(ids: string[]): Promise<LeadInboxRow[]> {
+  if (ids.length === 0) return [];
+  const supabase = await createClient();
+  const leads = await emLotes<Lead>(ids, (lote) =>
+    supabase.from("wa_leads").select("*").eq("archived", false).in("id", lote),
+  );
+  return montarLinhasDoRadar(supabase, leads);
+}
+
+async function montarLinhasDoRadar(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  leads: Lead[],
+): Promise<LeadInboxRow[]> {
   if (leads.length === 0) return [];
 
   const ids = leads.map((l) => l.id);
