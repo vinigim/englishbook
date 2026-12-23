@@ -194,9 +194,19 @@ export function LeadDetailClient({
   // tabela de blocos. A mensagem da IA continua a um toque, no botão.
   const nuncaAbordado = estadoContato(lead).estado === "nunca_abordado";
   const apresentacao = primeiroContatoWhatsApp(lead);
-  const [rascunho, setRascunho] = useState(() =>
-    nuncaAbordado ? apresentacao : ajustarSaudacao(analysis?.draft_message ?? ""),
-  );
+  // Rascunho da IA igual (ou quase) a uma mensagem nossa já enviada não vira
+  // "próxima mensagem" (#187): a caixa começa vazia, com aviso e botão para
+  // gerar outra.
+  const rascunhoRepetido = analysis?.draft_message
+    ? mensagemJaEnviada(analysis.draft_message, messages)
+    : null;
+  const rascunhoInicial = () =>
+    nuncaAbordado
+      ? apresentacao
+      : rascunhoRepetido
+        ? ""
+        : ajustarSaudacao(analysis?.draft_message ?? "");
+  const [rascunho, setRascunho] = useState(rascunhoInicial);
   // Avisos contra mandar duas vezes. Só avisam: o envio continua com o dono.
   const jaChamadoHoje = chamadoHoje(lead);
   const repetida = mensagemJaEnviada(rascunho, messages);
@@ -355,7 +365,9 @@ export function LeadDetailClient({
     setRascunho(
       nuncaAbordado && !analysis?.draft_message
         ? apresentacao
-        : ajustarSaudacao(analysis?.draft_message ?? ""),
+        : rascunhoRepetido
+          ? ""
+          : ajustarSaudacao(analysis?.draft_message ?? ""),
     );
   }
 
@@ -1231,6 +1243,26 @@ export function LeadDetailClient({
                   onClick={() => analisar(true, "mensagem", true, true)}
                 >
                   Gerar mensagem assim mesmo
+                </Button>
+              </div>
+            ) : null}
+
+            {rascunhoRepetido && !nuncaAbordado && !rascunho.trim() ? (
+              <div className="mb-3">
+                <p className="text-sm text-accent mb-2">
+                  A sugestão da IA repetia a mensagem já enviada em{" "}
+                  {new Date(rascunhoRepetido.sent_at).toLocaleDateString("pt-BR", {
+                    timeZone: "America/Sao_Paulo",
+                  })}
+                  , então não foi colocada aqui.
+                </p>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  loading={pendente}
+                  onClick={() => analisar(true, "mensagem", true)}
+                >
+                  Gerar nova mensagem
                 </Button>
               </div>
             ) : null}
