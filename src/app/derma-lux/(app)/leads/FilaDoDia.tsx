@@ -89,7 +89,16 @@ export function FilaDoDia({
         const deduzida = gravada ? null : motivoFeito(row, secao, fila.gerada_em);
         const motivo = gravada ?? deduzida;
         const ausente = row ? undefined : (fila.ausentes?.[item.leadId] ?? "nao_encontrado");
-        return { ...item, secao, row, ausente, motivo, feito: motivo !== null, aGravar: deduzida };
+        return {
+          ...item,
+          secao,
+          row,
+          ausente,
+          motivo,
+          feito: motivo !== null,
+          aGravar: deduzida,
+          geradaEm: fila.gerada_em,
+        };
       });
       return { secao, itens, feitos: itens.filter((i) => i.feito).length };
     }).filter((s) => s.itens.length > 0);
@@ -418,6 +427,8 @@ type ItemTela = {
   ausente?: LeadAusente;
   motivo: MotivoSaida | null;
   feito: boolean;
+  /** Quando a fila de hoje foi montada. */
+  geradaEm: string;
 };
 
 function SecaoFila({
@@ -484,11 +495,14 @@ function ItemDaFila({
   const podeWhatsApp = Boolean(
     item.row?.lead.phone_e164 && item.row && temWhatsApp(item.row.lead) !== false,
   );
-  const jaRespondeu = item.row ? respostaHumanaRegistrada(item.row) : false;
+  const jaRespondeu = item.row ? respostaHumanaRegistrada(item.row, item.geradaEm) : false;
+  // Item já feito (mensagem enviada) em que ele respondeu depois da montagem:
+  // o aviso continua, senão a linha riscada esconde a resposta (#192).
+  const respondeuDepois = item.row ? respondeuDepoisDaMontagem(item.row, item.geradaEm) : false;
 
   function alternarEnvio() {
     if (!abrirEnvio && !texto && item.row) {
-      setTexto(mensagemSugerida(item.row, item.secao));
+      setTexto(mensagemSugerida(item.row, item.secao, item.geradaEm));
     }
     setAbrirEnvio((v) => !v);
   }
@@ -536,12 +550,12 @@ function ItemDaFila({
         >
           #{item.leadId.slice(0, 8)}
         </span>
-        {jaRespondeu && !item.feito ? (
+        {jaRespondeu && (!item.feito || respondeuDepois) ? (
           <span
             className="text-xs text-accent font-medium shrink-0"
             title="Há resposta humana registrada na ficha. Leia a conversa antes de enviar qualquer texto."
           >
-            já respondeu, leia a conversa
+            {item.feito ? "respondeu depois do envio, leia a conversa" : "já respondeu, leia a conversa"}
           </span>
         ) : null}
         {envio ? (
@@ -624,6 +638,14 @@ function ItemDaFila({
   );
 }
 
+/** A última mensagem dele chegou depois que a fila de hoje foi montada. */
+function respondeuDepoisDaMontagem(row: LeadInboxRow, geradaEm: string): boolean {
+  const { last_inbound_at } = row.lead;
+  return (
+    last_inbound_at != null && new Date(last_inbound_at).getTime() > new Date(geradaEm).getTime()
+  );
+}
+
 /**
  * Já existe resposta humana registrada nesta conversa? Vale a marca do dono na
  * ficha ("Resposta humana", 0029) ou, sem marca, uma mensagem dele depois do
@@ -631,13 +653,24 @@ function ItemDaFila({
  * fila avisar antes de oferecer um texto que sairia por cima de uma conversa
  * já respondida (#187, item 4).
  */
-function respostaHumanaRegistrada(row: LeadInboxRow): boolean {
+function respostaHumanaRegistrada(row: LeadInboxRow, geradaEm: string): boolean {
   const { lead } = row;
+  const temLocacao = Boolean(row.rentals?.ultima);
   // A mesma regra da ficha e dos chips (#192): marca do dono, ou ele falou
   // por último sem cara de robô.
-  const tipo = respostaEfetiva(lead, row.respostaAutomatica === true, Boolean(row.rentals?.ultima));
+  const tipo = respostaEfetiva(lead, row.respostaAutomatica === true, temLocacao);
   if (tipo === "humana") return true;
   if (lead.resposta_manual) return false;
+  // Ele respondeu de gente e nós já respondemos de volta (#192). Na
+  // fila só conta se a resposta dele veio depois da montagem: quem respondeu
+  // dias atrás e está em "Retomar" precisa do texto de retomada, não do aviso.
+  if (
+    respondeuDepoisDaMontagem(row, geradaEm) &&
+    respostaEfetiva(lead, row.respostaAutomatica === true, temLocacao, row.ultimaDeleHumana) ===
+      "humana"
+  ) {
+    return true;
+  }
   // Chamado por fora: a resposta dele pode ter vindo antes da nossa última
   // saída registrada, então compara com o "Já chamei por fora".
   if (!lead.contato_fora_em || !lead.last_inbound_at) return false;
@@ -653,9 +686,9 @@ function respostaHumanaRegistrada(row: LeadInboxRow): boolean {
  * rascunho da IA, com a saudação ajustada à hora; sem rascunho, vazio (a
  * ficha gera).
  */
-function mensagemSugerida(row: LeadInboxRow, secao: Secao): string {
+function mensagemSugerida(row: LeadInboxRow, secao: Secao, geradaEm: string): string {
   // Conversa já respondida: nada de texto pronto por cima dela.
-  if (respostaHumanaRegistrada(row)) return "";
+  if (respostaHumanaRegistrada(row, geradaEm)) return "";
   if (secao === "primeiro_whatsapp") return primeiroContatoWhatsApp(row.lead);
   const rascunho = row.analysis?.draft_message ?? "";
   return rascunho ? ajustarSaudacao(rascunho) : "";

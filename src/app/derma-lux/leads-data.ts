@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { leadsNovosWhatsAppHoje } from "@/lib/whatsapp/novos-hoje";
 import { priorityScore } from "./leads-shared";
+import { pareceRespostaAutomatica } from "@/lib/leads/resposta-automatica";
 import {
   hojeSP,
   TIPOS_LIMITE,
@@ -142,7 +143,22 @@ async function montarLinhasDoRadar(
 
   const ids = leads.map((l) => l.id);
 
-  const [analyses, messages, rentals] = await Promise.all([
+  // A última mensagem DELE, para quem já respondeu e recebeu resposta nossa
+  // depois (#192): sem ela, a fila não sabe que houve resposta de
+  // gente antes da nossa última mensagem. Só os que responderam nos últimos
+  // 30 dias — resposta antiga não muda o que a fila oferece hoje.
+  const desde30 = new Date(Date.now() - 30 * 86_400_000).toISOString();
+  const respondidos = leads
+    .filter(
+      (l) =>
+        l.last_inbound_at != null &&
+        l.last_outbound_at != null &&
+        new Date(l.last_inbound_at).getTime() >= Date.parse(desde30) &&
+        new Date(l.last_outbound_at).getTime() > new Date(l.last_inbound_at).getTime(),
+    )
+    .map((l) => l.id);
+
+  const [analyses, messages, rentals, dele] = await Promise.all([
     emLotes<LeadAnalysis>(ids, (lote) =>
       supabase.from("wa_latest_analyses").select(ANALYSIS_COLS).in("lead_id", lote),
     ),
@@ -152,6 +168,14 @@ async function montarLinhasDoRadar(
     // A agenda é quem diz se o lead já foi cliente (view da 0014).
     emLotes<LeadRentals>(ids, (lote) =>
       supabase.from("wa_lead_rentals").select(RENTALS_COLS).in("lead_id", lote),
+    ),
+    emLotes<Pick<WaMessage, "lead_id" | "body" | "sent_at">>(respondidos, (lote) =>
+      supabase
+        .from("wa_messages")
+        .select("lead_id, body, sent_at")
+        .eq("direction", "in")
+        .in("lead_id", lote)
+        .gte("sent_at", desde30),
     ),
   ]);
 
@@ -164,6 +188,14 @@ async function montarLinhasDoRadar(
 
   const porLead = new Map<string, LeadRentals>();
   for (const r of rentals) porLead.set(r.lead_id, r);
+
+  const ultimaDele = new Map<string, Pick<WaMessage, "body" | "sent_at">>();
+  for (const m of dele) {
+    const atual = ultimaDele.get(m.lead_id);
+    if (!atual || new Date(m.sent_at).getTime() > new Date(atual.sent_at).getTime()) {
+      ultimaDele.set(m.lead_id, m);
+    }
+  }
 
   const rows: LeadInboxRow[] = leads.map((lead) => {
     const analysis = latestAnalysis.get(lead.id) ?? null;
@@ -181,6 +213,9 @@ async function montarLinhasDoRadar(
           }
         : null,
       priority: priorityScore(lead, analysis),
+      ...(ultimaDele.has(lead.id)
+        ? { ultimaDeleHumana: !pareceRespostaAutomatica(ultimaDele.get(lead.id)!.body) }
+        : {}),
     };
   });
 

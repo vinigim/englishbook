@@ -247,8 +247,14 @@ export const TIPO_RESPOSTA_LABEL: Record<TipoResposta, string> = {
  *    parece robô — ele respondeu de verdade e ainda não respondemos. Antes a
  *    regra nunca devolvia "humana" e a ficha dizia "a regra não marcou nada"
  *    para quem tinha acabado de responder.
- *  - `null`: nenhuma das anteriores (por exemplo, a última mensagem é nossa:
- *    sem o texto da resposta anterior dele, a regra não sabe se foi gente).
+ *  - "humana" também quando a bola está com ele mas ele já respondeu de
+ *    verdade antes da nossa última mensagem (#192): ele escreveu,
+ *    nós respondemos, e a ficha dizia "a regra não marcou nada". Só vale
+ *    quando quem chama sabe o texto da última mensagem DELE
+ *    (`ultimaDeleHumana`): a ficha tem a conversa, a fila busca essa
+ *    mensagem. A lista não passa, e segue como antes.
+ *  - `null`: nenhuma das anteriores (por exemplo, a última mensagem é nossa e
+ *    não sabemos o texto da última dele: a regra não sabe se foi gente).
  */
 export function respostaEfetiva(
   lead: Pick<
@@ -261,6 +267,11 @@ export function respostaEfetiva(
   >,
   ultimaPareceAutomatica: boolean,
   temLocacao: boolean,
+  /**
+   * A última mensagem DELE (não a última da conversa) é de gente, pela regra
+   * de texto. `undefined` quando quem chama não tem esse texto.
+   */
+  ultimaDeleHumana?: boolean,
 ): TipoResposta | null {
   if (lead.resposta_manual) return lead.resposta_manual;
   const contato = estadoContato(lead);
@@ -268,6 +279,13 @@ export function respostaEfetiva(
     return "automatica";
   }
   if (contato.estado === "devo_responder" && lead.last_inbound_at != null) {
+    return "humana";
+  }
+  if (
+    contato.estado === "aguardando_ele" &&
+    lead.last_inbound_at != null &&
+    ultimaDeleHumana === true
+  ) {
     return "humana";
   }
   if (

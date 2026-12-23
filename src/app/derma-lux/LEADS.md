@@ -516,6 +516,14 @@ seguir a regra automática", limpa a marcação. A lógica dos dois chips mora e
 `respostaEfetiva()` (`leads-shared.ts`), a mesma na lista e na ficha. A IA não
 lê esta marca.
 
+**Resposta humana pela regra** (#192): ele falou por último sem cara de robô,
+ou ele respondeu de gente e nós já respondemos de volta. O segundo caso só
+vale onde o texto da última mensagem dele está à mão: a ficha (conversa
+inteira) e a Fila do dia (busca a última dele para quem respondeu nos últimos
+30 dias). Na fila, esse segundo caso só conta se a resposta veio depois da
+montagem do dia, e o aviso "respondeu depois do envio, leia a conversa"
+aparece também em item já feito.
+
 **Terceira linha: canais**, calculada (o dono não marca nada) e combinável com
 as outras duas por interseção. São dois grupos independentes, e clicar de novo
 no chip ligado o desliga:
