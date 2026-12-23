@@ -170,6 +170,28 @@ export function LeadDetailClient({
   // o modelo leu — nem mais, nem menos.
   const extras = extraFields(lead.extra);
   const router = useRouter();
+
+  // Análise desatualizada (mensagem nova na conversa desde a última análise):
+  // ao abrir a ficha, a triagem roda sozinha uma vez, sem forçar rascunho
+  // (mensagem só para quente/morno, como no lote). Antes ficava só o selo
+  // "análise desatualizada" e a análise antiga na tela (#192).
+  const [atualizandoAnalise, setAtualizandoAnalise] = useState(false);
+  const reanalisouSozinho = useRef<string | null>(null);
+  useEffect(() => {
+    if (!lead.needs_analysis || reanalisouSozinho.current === lead.id) return;
+    reanalisouSozinho.current = lead.id;
+    setAtualizandoAnalise(true);
+    void (async () => {
+      try {
+        const r = await reanalyzeLead(lead.id, { force: false, gerarRascunho: false });
+        if (r.ok) router.refresh();
+      } catch {
+        // Sem IA ou falha de rede: fica o selo e o botão de analisar à mão.
+      } finally {
+        setAtualizandoAnalise(false);
+      }
+    })();
+  }, [lead.id, lead.needs_analysis, router]);
   const [pendente, startTransition] = useTransition();
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const temperatura = temperaturaEfetiva(lead, analysis);
@@ -820,7 +842,9 @@ export function LeadDetailClient({
               <Badge variant="neutral">sem análise</Badge>
             )}
             {lead.needs_analysis ? (
-              <Badge variant="warning">análise desatualizada</Badge>
+              <Badge variant="warning">
+                {atualizandoAnalise ? "atualizando a análise…" : "análise desatualizada"}
+              </Badge>
             ) : null}
             {jaChamadoHoje ? (
               <Badge variant="warning">

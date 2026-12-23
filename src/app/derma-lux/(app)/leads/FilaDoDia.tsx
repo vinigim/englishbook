@@ -28,7 +28,7 @@ import {
   type Secao,
   type TipoLimite,
 } from "../../fila-do-dia";
-import { ajustarSaudacao, leadDisplayName, temWhatsApp } from "../../leads-shared";
+import { ajustarSaudacao, leadDisplayName, respostaEfetiva, temWhatsApp } from "../../leads-shared";
 import {
   envioSemConfirmacao,
   STATUS_ENVIO_EXPLICACAO,
@@ -633,8 +633,13 @@ function ItemDaFila({
  */
 function respostaHumanaRegistrada(row: LeadInboxRow): boolean {
   const { lead } = row;
-  if (lead.resposta_manual === "humana") return true;
+  // A mesma regra da ficha e dos chips (#192): marca do dono, ou ele falou
+  // por último sem cara de robô.
+  const tipo = respostaEfetiva(lead, row.respostaAutomatica === true, Boolean(row.rentals?.ultima));
+  if (tipo === "humana") return true;
   if (lead.resposta_manual) return false;
+  // Chamado por fora: a resposta dele pode ter vindo antes da nossa última
+  // saída registrada, então compara com o "Já chamei por fora".
   if (!lead.contato_fora_em || !lead.last_inbound_at) return false;
   return (
     new Date(lead.last_inbound_at).getTime() > new Date(lead.contato_fora_em).getTime() &&
