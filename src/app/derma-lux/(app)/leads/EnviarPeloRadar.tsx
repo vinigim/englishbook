@@ -145,6 +145,32 @@ export function EnviarPeloRadar({
     })();
   }, [carregar, conferirStatus]);
 
+  // Depois de um envio, o status anda pelo webhook (messages.update), não pela
+  // tela. Enquanto houver envio recente sem confirmação, relê o estado a cada
+  // 5 s por até 3 min, para o aviso "Envio pendente" sumir assim que a
+  // Evolution confirmar, sem precisar recarregar a página e sem induzir reenvio.
+  const [acompanharDesde, setAcompanharDesde] = useState<number | null>(null);
+  const envioAberto = (estado?.envios ?? []).some(
+    (x) =>
+      envioSemConfirmacao(x) && Date.now() - new Date(x.criado_em).getTime() < 10 * 60_000,
+  );
+  useEffect(() => {
+    if (!envioAberto) return;
+    setAcompanharDesde((d) => d ?? Date.now());
+  }, [envioAberto]);
+  useEffect(() => {
+    if (acompanharDesde === null) return;
+    if (!envioAberto) {
+      setAcompanharDesde(null);
+      // O aviso de "pendente"/"já enviado" ficou velho: a confirmação chegou.
+      setAviso((a) => (a?.tipo === "erro" && /pendente|sem confirmação/i.test(a.texto) ? null : a));
+      return;
+    }
+    if (Date.now() - acompanharDesde > 3 * 60_000) return;
+    const t = window.setTimeout(() => void carregar(), 5_000);
+    return () => window.clearTimeout(t);
+  }, [acompanharDesde, envioAberto, estado, carregar]);
+
   function escolherOrigem(o: OrigemEnvio) {
     setOrigem(o);
     window.localStorage.setItem(CHAVE_ORIGEM, o);
