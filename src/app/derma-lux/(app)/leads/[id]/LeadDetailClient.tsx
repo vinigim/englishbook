@@ -202,11 +202,15 @@ export function LeadDetailClient({
   // A mesma regra dos chips do radar, sobre a última mensagem da conversa
   // (as mensagens vêm em ordem cronológica).
   const ultimaMensagem = messages.length > 0 ? messages[messages.length - 1] : null;
+  // A última mensagem DELE, que pode vir antes da nossa última: quando ele
+  // respondeu e nós já respondemos, a resposta dele também conta (#192).
+  const ultimaDele = [...messages].reverse().find((m) => m.direction === "in") ?? null;
   const tipoResposta = respostaEfetiva(
     lead,
     ultimaMensagem?.direction === "in" &&
       pareceRespostaAutomatica(ultimaMensagem.body),
     rentals.length > 0,
+    ultimaDele ? !pareceRespostaAutomatica(ultimaDele.body) : undefined,
   );
   // A saudação é ajustada à hora de agora: o rascunho pode ter sido escrito de
   // tarde e ser enviado de manhã.
@@ -1439,6 +1443,14 @@ export function LeadDetailClient({
                   ? `Ele falou por último ${relativeDays(contato.desde)} — responder é com você.`
                   : contato.estado === "aguardando_ele" && !contato.canal
                     ? `Você marcou este lead como ${LEAD_STATUS_LABEL[lead.status ?? "em_conversa"]}, então ele não conta como nunca abordado — mas nenhuma mensagem sua está registrada aqui.`
+                    : contato.estado === "aguardando_ele" &&
+                        lead.last_inbound_at &&
+                        contato.desde &&
+                        new Date(lead.last_inbound_at).getTime() <
+                          new Date(contato.desde).getTime()
+                    ? // Ele respondeu e nós já respondemos (#192): "ele ainda
+                      // não respondeu" soava como se ele nunca tivesse escrito.
+                      `Ele respondeu ${relativeDays(lead.last_inbound_at)} e você já respondeu ${relativeDays(contato.desde)}; agora é esperar a volta dele.`
                     : contato.estado === "aguardando_ele" &&
                         lead.contato_fora_em &&
                         contato.desde === lead.contato_fora_em

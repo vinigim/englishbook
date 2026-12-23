@@ -187,6 +187,13 @@ export type LeadInboxRow = {
    * a prévia — ver `pareceRespostaAutomatica()`.
    */
   respostaAutomatica?: boolean;
+  /**
+   * A última mensagem DELE (não a última da conversa) é de gente, pela regra
+   * de texto. Só vem quando a última da conversa é nossa e ele respondeu nos
+   * últimos 30 dias; serve à fila para saber que ele respondeu antes da nossa
+   * resposta (#192). Ausente quando não foi buscada.
+   */
+  ultimaDeleHumana?: boolean;
 };
 
 /** Uma locação já registrada na agenda, ligada a este lead. */
