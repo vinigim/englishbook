@@ -23,6 +23,7 @@ import {
   type LeadAusente,
   type LimitesHoje,
   type MotivoManual,
+  type NuncaAbordados,
   type MotivoSaida,
   type Secao,
   type TipoLimite,
@@ -57,11 +58,18 @@ export function FilaDoDia({
   fila,
   rows,
   limites,
+  leve = false,
 }: {
   fila: Fila | null;
   rows: LeadInboxRow[];
   /** Directs, follows e WhatsApp novos de hoje, contados no banco (`contarLimitesHoje`). */
   limites?: LimitesHoje;
+  /**
+   * Página só da fila (#187, item 2): `rows` traz apenas os leads da fila, então
+   * a contagem de nunca abordados (que precisa da base toda) não aparece, e o
+   * link aponta de volta para o Radar completo.
+   */
+  leve?: boolean;
 }) {
   const router = useRouter();
   const [montando, startMontar] = useTransition();
@@ -100,7 +108,10 @@ export function FilaDoDia({
     void gravarSaidasDaFila(novos);
   }, [secoes]);
 
-  const nunca = useMemo(() => contarNuncaAbordados(rows), [rows]);
+  const nunca = useMemo<NuncaAbordados | null>(
+    () => (leve ? null : contarNuncaAbordados(rows)),
+    [rows, leve],
+  );
 
   // Último envio pelo Radar de cada lead, para a fila mostrar o status real
   // (o mesmo da Evolution). Envio sem confirmação de hoje faz uma conferência
@@ -185,6 +196,16 @@ export function FilaDoDia({
         </p>
         <p className="text-sm text-muted">
           {feitos} de {total} feitos
+          {" · "}
+          {leve ? (
+            <Link href="/derma-lux/leads" className="underline text-ink">
+              Radar completo
+            </Link>
+          ) : (
+            <Link href="/derma-lux/leads/fila" className="underline text-ink">
+              Abrir só a fila (mais leve)
+            </Link>
+          )}
         </p>
       </div>
       <div className="h-1 bg-line mt-2" aria-hidden>
@@ -218,6 +239,7 @@ export function FilaDoDia({
         </div>
       )}
 
+      {nunca ? (
       <p className="text-sm text-muted mt-3">
         Nunca abordados: {nunca.total}. Com WhatsApp confirmado {nunca.comWhatsApp}
         {" · "}só Instagram {nunca.soInstagram}
@@ -225,6 +247,7 @@ export function FilaDoDia({
         {" · "}sem canal {nunca.semCanal}
         {nunca.semCanal ? " (não entram na fila)" : ""}.
       </p>
+      ) : null}
 
       {fila.locacoes_7d > 0 ? (
         <p className="text-sm text-muted mt-3">
