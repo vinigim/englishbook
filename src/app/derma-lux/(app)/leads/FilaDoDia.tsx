@@ -144,6 +144,24 @@ export function FilaDoDia({
     })();
   }, [carregarEnvios]);
 
+  // Envio recente ainda sem confirmação: relê os status a cada 5 s por até
+  // 3 min, para o selo "envio pendente" virar "enviada/entregue" sozinho
+  // assim que o webhook da Evolution confirmar (e não induzir reenvio).
+  const [acompanharDesde, setAcompanharDesde] = useState<number | null>(null);
+  const envioAberto = Object.values(ultimoEnvio).some(
+    (e) => envioSemConfirmacao(e) && Date.now() - new Date(e.criado_em).getTime() < 10 * 60_000,
+  );
+  useEffect(() => {
+    if (envioAberto) setAcompanharDesde((d) => d ?? Date.now());
+    else setAcompanharDesde(null);
+  }, [envioAberto]);
+  useEffect(() => {
+    if (acompanharDesde === null || !envioAberto) return;
+    if (Date.now() - acompanharDesde > 3 * 60_000) return;
+    const t = window.setTimeout(() => void carregarEnvios(false), 5_000);
+    return () => window.clearTimeout(t);
+  }, [acompanharDesde, envioAberto, ultimoEnvio, carregarEnvios]);
+
   if (!fila) {
     return (
       <div className="mb-6 border border-line bg-paper p-4">
