@@ -181,6 +181,10 @@ só, sem lista.
   uma mensagem que a peça ou que prometa retornar com ela.
 - Termine com uma pergunta objetiva, para que a pessoa tenha o que responder.
 - Não repita cumprimento se a conversa já está em andamento.
+- Nunca proponha como próxima mensagem um texto igual ou quase igual a uma
+  mensagem nossa que já está na conversa, inclusive a apresentação de primeiro
+  contato. Se a nossa última mensagem ficou sem resposta, siga a regra de
+  follow-up acima.
 - Quando a ação for "aguardar" ou "descartar", devolva draft_message como null.
   Não invente motivo para mandar mensagem em quem não deve receber uma. A
   exceção é o dono pedir a mensagem explicitamente — aí o pedido dele vale.

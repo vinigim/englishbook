@@ -215,8 +215,11 @@ export async function ingestMessages(
         prev?.last_outbound_at ?? null,
         g.ultimaSaida,
       ),
-      // Só mensagem RECEBIDA torna a análise obsoleta. Uma resposta nossa não
-      // muda o que precisamos decidir sobre o lead.
+      // Mensagem recebida torna a análise obsoleta. Mensagem NOSSA nova também
+      // (#187): sem isso, depois de mandar a apresentação a ficha seguia
+      // sugerindo a mesma apresentação como "próxima mensagem". "Nova" é mais
+      // recente que o last_outbound_at gravado, para o backfill de histórico
+      // antigo não marcar tudo de novo.
       //
       // O campo é escrito SEMPRE, nunca por spread condicional. Num upsert em
       // lote, o PostgREST monta um único INSERT com a união das colunas de
@@ -224,7 +227,10 @@ export async function ingestMessages(
       // default da coluna não se aplica. Com needs_analysis sendo NOT NULL,
       // um lote misturando lead com e sem mensagem recebida estourava a
       // constraint. Foi o que quebrou a recuperação de 3.995 mensagens.
-      needs_analysis: g.temEntrada ? true : (prev?.needs_analysis ?? true),
+      needs_analysis:
+        g.temEntrada || saidaNova(prev?.last_outbound_at ?? null, g.ultimaSaida)
+          ? true
+          : (prev?.needs_analysis ?? true),
     };
   });
 
@@ -646,4 +652,11 @@ export async function aplicarTiquesGuardados(
   }
   if (tiques.length === 0) return null;
   return aplicarStatus(admin, provider, tiques);
+}
+
+/** Há mensagem nossa mais recente que a última saída já gravada no lead? */
+function saidaNova(gravada: string | null, ultimaSaida: string | null): boolean {
+  if (!ultimaSaida) return false;
+  if (!gravada) return true;
+  return new Date(ultimaSaida).getTime() > new Date(gravada).getTime();
 }
