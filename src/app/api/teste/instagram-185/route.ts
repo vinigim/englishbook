@@ -16,14 +16,18 @@ export const maxDuration = 300;
  * TESTE DA ISSUE 185 — NÃO FAZER MERGE.
  *
  * Compara Haiku 5.5 e Sonnet 5.5 na busca de Instagram, lead a lead, contra o
- * @ que o dono já escolheu. Só existe no deploy de preview deste PR:
- * - responde 404 fora de `VERCEL_ENV=preview`;
- * - exige um token cujo SHA-256 está abaixo (o token fica fora do repositório).
+ * @ que o dono já escolheu. Vai ao ar só durante o teste e sai em seguida:
+ * - responde 404 sem um token cujo SHA-256 está abaixo (o token fica fora do
+ *   repositório);
+ * - responde 404 depois de VALIDO_ATE, mesmo que alguém esqueça de tirar.
  *
  * Não grava nada no banco e não manda mensagem a ninguém. A saída não traz
  * nome, telefone nem @: só se o modelo acertou, contagens e custo.
  */
 const TOKEN_SHA256 = "ce70b7bf198b98fdd2383e7c108489bdafc2560e377e19d9a47ffe3f84480016";
+
+/** Trava de segurança: depois disto a rota não responde mais. */
+const VALIDO_ATE = Date.parse("2026-12-24T03:00:00Z");
 
 const MODELOS = {
   haiku: "claude-haiku-5-5",
@@ -44,7 +48,7 @@ function tokenOk(t: string): boolean {
 }
 
 export async function GET(request: NextRequest) {
-  if (process.env.VERCEL_ENV !== "preview") {
+  if (Date.now() > VALIDO_ATE) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
   const parsed = querySchema.safeParse(Object.fromEntries(request.nextUrl.searchParams));
