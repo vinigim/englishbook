@@ -110,7 +110,7 @@ pending-send block, the daily first-contact limit and the audit log
 ### Parâmetros CO2 (laser settings recommender)
 
 The form posts a case (indication, region, Fitzpatrick type, history) to
-`/api/laser/recomendar`, which asks Opus (`LASER_MODEL`, default `claude-opus-5-5`)
+`/api/laser/recomendar`, which asks Opus (`LASER_MODEL`, default `claude-opus-5-6`)
 for every SmartXide Punto setting with its reason and the knowledge-base ids it used.
 
 - **Knowledge base** — `src/lib/laser/base-conhecimento.ts`. Small enough (~12k tokens
