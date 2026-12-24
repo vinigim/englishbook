@@ -16,6 +16,7 @@ import {
 } from "@/app/derma-lux/leads-shared";
 import { DRAFT_MODEL, TRIAGE_MODEL, getAnthropic } from "./anthropic";
 import { estimateCostUsd, knownModel } from "./cost";
+import { comUmaRepeticaoDeSchema } from "./saida-estruturada";
 import { precosForaDaTabela } from "@/lib/leads/tabela-precos";
 import { PROMPT_VERSION, buildSystemPrompt, type EquipmentInfo } from "./prompt";
 import {
@@ -330,6 +331,18 @@ function readUsage(message: { usage?: Anthropic.Usage }): Usage {
   };
 }
 
+/** Soma duas leituras de uso (a tentativa descartada entra no custo). */
+function somarUsage(a: Usage, b: Usage): Usage {
+  return {
+    input: a.input + b.input,
+    output: a.output + b.output,
+    cacheRead: a.cacheRead + b.cacheRead,
+    cacheWrite: a.cacheWrite + b.cacheWrite,
+  };
+}
+
+const USAGE_ZERO: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+
 /**
  * Recusa dos classificadores de segurança: `parsed_output` vem nulo e o erro
  * genérico de formato esconderia o motivo. O Haiku 5.5 não tem fallback no
@@ -350,7 +363,9 @@ async function runTriage(
 ): Promise<{ output: TriageOutput; usage: Usage }> {
   const client = getAnthropic();
 
-  const message = await client.messages.parse({
+  // Resposta descartada por falha de schema também é cobrada: entra no custo.
+  let descartado = USAGE_ZERO;
+  const message = await comUmaRepeticaoDeSchema("triagem", () => client.messages.parse({
     model: TRIAGE_MODEL,
     // O Haiku 5.5 pensa antes de responder, e o pensamento conta no limite.
     max_tokens: 4000,
@@ -366,7 +381,7 @@ async function runTriage(
       effort: "low",
       format: jsonSchemaOutputFormat(TRIAGE_JSON_SCHEMA),
     },
-  });
+  }), (d) => { descartado = somarUsage(descartado, readUsage(d)); });
   exigirResposta(message, "triagem");
 
   const parsed = triageSchema.safeParse(message.parsed_output);
@@ -376,7 +391,7 @@ async function runTriage(
     );
   }
 
-  return { output: parsed.data, usage: readUsage(message) };
+  return { output: parsed.data, usage: somarUsage(readUsage(message), descartado) };
 }
 
 /**
@@ -422,7 +437,10 @@ async function runDraft(
 - Equipamentos de interesse: ${triage.equipment_interest.join(", ") || "não identificado"}
 - Já é cliente: ${triage.is_existing_customer ? "sim" : "não"}`;
 
-  const message = await client.messages.parse({
+  // Sonnet 5.6 pode devolver `schema_enforcement_failed`: repete uma vez e a
+  // tentativa descartada entra no custo.
+  let descartado = USAGE_ZERO;
+  const message = await comUmaRepeticaoDeSchema("redação", () => client.messages.parse({
     model,
     max_tokens: 4000,
     system,
@@ -437,7 +455,7 @@ async function runDraft(
       effort: "low",
       format: jsonSchemaOutputFormat(DRAFT_JSON_SCHEMA),
     },
-  });
+  }), (d) => { descartado = somarUsage(descartado, readUsage(d)); });
   exigirResposta(message, "redação");
 
   const parsed = draftSchema.safeParse(message.parsed_output);
@@ -447,7 +465,7 @@ async function runDraft(
     );
   }
 
-  return { output: parsed.data, usage: readUsage(message) };
+  return { output: parsed.data, usage: somarUsage(readUsage(message), descartado) };
 }
 
 // ============================================================================

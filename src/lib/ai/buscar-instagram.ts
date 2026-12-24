@@ -261,6 +261,11 @@ async function rodarEtapa(
       model: modelo,
       // Os modelos atuais pensam antes de responder, e o pensamento conta aqui.
       max_tokens: 8000,
+      // Effort explícito: o padrão muda de modelo para modelo (Haiku 5.5 e os
+      // 5.6 usam "medium"; o Sonnet 5.5 usava "high"). Fixar evita que uma
+      // troca de modelo mude a busca sem ninguém ver. "medium" é o que o
+      // Haiku 5.5 já usava, então hoje nada muda.
+      output_config: { effort: "medium" },
       system: sistema,
       tools,
       messages: mensagens,
