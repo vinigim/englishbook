@@ -124,7 +124,7 @@ A triagem classifica estágio, temperatura, intenção, objeções e equipamento
 interesse. A redação escolhe a ação e escreve a mensagem.
 
 **Quem escreve dá para escolher por clique.** Na ficha do lead, um seletor
-oferece Haiku 5.5, Sonnet 5.5 e Opus 5.5 (`src/lib/ai/models.ts`), cada um com a
+oferece Haiku 5.5, Sonnet 5.6 e Opus 5.6 (`src/lib/ai/models.ts`), cada um com a
 estimativa em dólares de uma reanálise — calculada sobre o que as últimas 200
 análises de fato gastaram, não sobre preço de tabela.
 

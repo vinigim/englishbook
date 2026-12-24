@@ -27,9 +27,18 @@ import {
  * pele de um paciente, não uma mensagem mal escrita. Uma consulta sai por
  * volta de US$ 0,05–0,15, e consultas iguais são reaproveitadas de graça.
  *
+ * Opus 5.6 desde 24/12/2026 (mesmo preço do 5.5). Ele exige retenção de dados
+ * de 30 dias na organização da Anthropic: numa conta com retenção zero a
+ * chamada volta 400, e aí basta pôr `LASER_MODEL=claude-opus-5-5` na Vercel.
+ * As fotos (que passam por aqui) ficam sujeitas a essa retenção; o dono
+ * aprovou a troca sabendo disso.
+ *
+ * Trocar o modelo muda a chave do reaproveitamento: casos iguais a consultas
+ * antigas (feitas no 5.5) chamam a IA uma vez de novo.
+ *
  * O ID é completo como está; não acrescente sufixo de data.
  */
-export const LASER_MODEL = process.env.LASER_MODEL ?? "claude-opus-5-5";
+export const LASER_MODEL = process.env.LASER_MODEL ?? "claude-opus-5-6";
 
 const TABELA = "laser_consultas";
 
@@ -205,7 +214,7 @@ export async function recomendarParametros(
         fallbacks: "default",
         // A ferramenta vem antes do system no prefixo, então entra no cache.
         tools: [FERRAMENTA],
-        // "auto": o Opus 5.5 recusa tool_choice forçado (400). O prompt manda
+        // "auto": o Opus (5.5 e 5.6) recusa tool_choice forçado (400). O prompt manda
         // chamar a ferramenta, e o laço abaixo confere que ela foi chamada.
         tool_choice: { type: "auto" },
         system: [
