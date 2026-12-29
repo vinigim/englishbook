@@ -40,6 +40,7 @@ import type { LeadInboxRow } from "../../leads-types";
 import {
   gravarSaidasDaFila,
   montarFilaDoDiaAgora,
+  desfazerTiradaDaFila,
   registrarForaDoApp,
   tirarDaFila,
 } from "../../leads-actions";
@@ -256,6 +257,12 @@ export function FilaDoDia({
               feitos={f}
               aberta={secao === primeiraAberta}
               aoTirar={(leadId, motivo) => setLocais((m) => ({ ...m, [leadId]: motivo }))}
+              aoDesfazer={(leadId) =>
+                setLocais((m) => {
+                  const { [leadId]: _, ...resto } = m;
+                  return resto;
+                })
+              }
               ultimoEnvio={ultimoEnvio}
               aoEnviar={() => {
                 void carregarEnvios(false);
@@ -437,6 +444,7 @@ function SecaoFila({
   feitos,
   aberta,
   aoTirar,
+  aoDesfazer,
   ultimoEnvio,
   aoEnviar,
 }: {
@@ -445,6 +453,7 @@ function SecaoFila({
   feitos: number;
   aberta: boolean;
   aoTirar: (leadId: string, motivo: MotivoSaida) => void;
+  aoDesfazer: (leadId: string) => void;
   ultimoEnvio: Record<string, EnvioNaTela>;
   aoEnviar: () => void;
 }) {
@@ -467,6 +476,7 @@ function SecaoFila({
             key={item.leadId}
             item={item}
             aoTirar={aoTirar}
+            aoDesfazer={aoDesfazer}
             envio={ultimoEnvio[item.leadId] ?? null}
             aoEnviar={aoEnviar}
           />
@@ -479,11 +489,13 @@ function SecaoFila({
 function ItemDaFila({
   item,
   aoTirar,
+  aoDesfazer,
   envio,
   aoEnviar,
 }: {
   item: ItemTela;
   aoTirar: (leadId: string, motivo: MotivoSaida) => void;
+  aoDesfazer: (leadId: string) => void;
   envio: EnvioNaTela | null;
   aoEnviar: () => void;
 }) {
@@ -507,7 +519,27 @@ function ItemDaFila({
     setAbrirEnvio((v) => !v);
   }
 
+  // Toque errado no "Tirar da fila…" já marcou lead por engano (#203): a
+  // escolha só vale depois de confirmar, e um toque manual pode ser desfeito.
+  const [pedido, setPedido] = useState<MotivoManual | null>(null);
+  const tiradaManual =
+    item.feito && item.motivo != null && (MOTIVOS_MANUAIS as readonly string[]).includes(item.motivo);
+
+  function desfazer() {
+    setErro(null);
+    startSalvar(async () => {
+      const r = await desfazerTiradaDaFila({ leadId: item.leadId });
+      if (!r.ok) {
+        setErro(r.error ?? "Não consegui desfazer.");
+        return;
+      }
+      aoDesfazer(item.leadId);
+      router.refresh();
+    });
+  }
+
   function tirar(motivo: MotivoManual) {
+    setPedido(null);
     setErro(null);
     startSalvar(async () => {
       const r = await tirarDaFila({ leadId: item.leadId, secao: item.secao, motivo });
@@ -594,7 +626,7 @@ function ItemDaFila({
             value=""
             onChange={(e) => {
               const v = e.target.value as MotivoManual;
-              if (v) tirar(v);
+              if (v) setPedido(v);
             }}
             className={cn(
               "shrink-0 text-xs text-muted bg-transparent border border-line px-1 py-0.5 disabled:opacity-50",
@@ -610,6 +642,42 @@ function ItemDaFila({
           </select>
         ) : null}
       </div>
+      {pedido && !item.feito ? (
+        <div className="ml-6 mt-1 flex flex-wrap items-center gap-2 text-xs">
+          <span className="text-ink">
+            Tirar da fila como &ldquo;{MOTIVO_MANUAL_LABEL[pedido]}&rdquo;?
+          </span>
+          <button
+            type="button"
+            disabled={salvando}
+            onClick={() => tirar(pedido)}
+            className="border border-ink px-1.5 py-0.5 text-ink disabled:opacity-50"
+          >
+            {salvando ? "Salvando…" : "Confirmar"}
+          </button>
+          <button
+            type="button"
+            disabled={salvando}
+            onClick={() => setPedido(null)}
+            className="underline text-muted disabled:opacity-50"
+          >
+            Cancelar
+          </button>
+        </div>
+      ) : null}
+      {tiradaManual ? (
+        <div className="ml-6 mt-1 text-xs">
+          <button
+            type="button"
+            disabled={salvando}
+            onClick={desfazer}
+            className="underline text-muted disabled:opacity-50"
+            title="Volta o item para a fila e tira a marca que este toque deixou no lead."
+          >
+            {salvando ? "Desfazendo…" : "Desfazer"}
+          </button>
+        </div>
+      ) : null}
       {erro ? <p className="text-xs text-accent font-medium ml-6">{erro}</p> : null}
       {abrirEnvio && item.row ? (
         <div className="ml-6 mt-1">
