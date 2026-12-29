@@ -78,6 +78,8 @@ export function FilaDoDia({
   const [locais, setLocais] = useState<Record<string, MotivoSaida>>({});
 
   const porId = useMemo(() => new Map(rows.map((r) => [r.lead.id, r])), [rows]);
+  // Declarado antes de `secoes`: o envio pelo Radar já conta como feito (#203).
+  const [ultimoEnvio, setUltimoEnvio] = useState<Record<string, EnvioNaTela>>({});
 
   const secoes = useMemo(() => {
     if (!fila) return [];
@@ -87,7 +89,12 @@ export function FilaDoDia({
         const row = porId.get(item.leadId);
         const gravada = gravadas[item.leadId] ?? null;
         const deduzida = gravada ? null : motivoFeito(row, secao, fila.gerada_em);
-        const motivo = gravada ?? deduzida;
+        // Envio pelo Radar depois da montagem conta na hora (#203): sem isto o
+        // item só virava feito quando a mensagem voltava do WhatsApp e
+        // atualizava a ficha, e o contador ficava atrás dos envios.
+        const peloRadar =
+          gravada || deduzida ? null : envioDepoisDaMontagem(ultimoEnvio[item.leadId], fila.gerada_em);
+        const motivo = gravada ?? deduzida ?? peloRadar?.motivo ?? null;
         const ausente = row ? undefined : (fila.ausentes?.[item.leadId] ?? "nao_encontrado");
         return {
           ...item,
@@ -96,13 +103,15 @@ export function FilaDoDia({
           ausente,
           motivo,
           feito: motivo !== null,
-          aGravar: deduzida,
+          // Envio ainda sem confirmação conta na tela, mas só grava a saída
+          // depois que a Evolution confirmar (pode falhar).
+          aGravar: deduzida ?? (peloRadar?.confirmado ? peloRadar.motivo : null),
           geradaEm: fila.gerada_em,
         };
       });
       return { secao, itens, feitos: itens.filter((i) => i.feito).length };
     }).filter((s) => s.itens.length > 0);
-  }, [fila, porId, locais]);
+  }, [fila, porId, locais, ultimoEnvio]);
 
   // Grava as saídas deduzidas que ainda não estão no banco. Uma vez por item:
   // se a gravação falhar (migração ausente), a tela segue com a dedução.
@@ -125,7 +134,6 @@ export function FilaDoDia({
   // Último envio pelo Radar de cada lead, para a fila mostrar o status real
   // (o mesmo da Evolution). Envio sem confirmação de hoje faz uma conferência
   // dos tiques na Evolution ao abrir, uma vez.
-  const [ultimoEnvio, setUltimoEnvio] = useState<Record<string, EnvioNaTela>>({});
   const carregarEnvios = useCallback(async (conferir: boolean) => {
     try {
       if (conferir) {
@@ -636,6 +644,22 @@ function ItemDaFila({
       ) : null}
     </li>
   );
+}
+
+/**
+ * Envio pelo Radar feito depois da montagem da fila e que não falhou: o item
+ * já está feito (#203). `confirmado` quando a Evolution já deu o tique.
+ */
+function envioDepoisDaMontagem(
+  envio: EnvioNaTela | undefined,
+  geradaEm: string,
+): { motivo: MotivoSaida; confirmado: boolean } | null {
+  if (!envio || envio.status === "falhou") return null;
+  if (new Date(envio.criado_em).getTime() <= new Date(geradaEm).getTime()) return null;
+  return {
+    motivo: "mensagem_enviada",
+    confirmado: envio.status === "enviada" || envio.status === "entregue" || envio.status === "lida",
+  };
 }
 
 /** A última mensagem dele chegou depois que a fila de hoje foi montada. */
