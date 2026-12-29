@@ -629,9 +629,34 @@ export function sheetContactDate(
   return candidatos.reduce((a, b) => (a.data > b.data ? a : b));
 }
 
+/**
+ * Dia (AAAA-MM-DD) em São Paulo de um instante. Data pura ("2026-12-30", como
+ * a das locações) já é o dia: passar por `new Date` a leria como meia-noite
+ * UTC, que em São Paulo ainda é o dia anterior.
+ */
+function diaEmSP(iso: string): string | null {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+}
+
+/**
+ * Dias de calendário em São Paulo entre `iso` e hoje (#203). Antes contava
+ * períodos de 24 h: um envio às 22h de ontem, visto às 8h de hoje, dava 10 h,
+ * ou seja, "hoje".
+ */
+function diasDeCalendarioSP(iso: string | null): number | null {
+  if (!iso) return null;
+  const dia = diaEmSP(iso);
+  const hoje = diaEmSP(new Date().toISOString());
+  if (!dia || !hoje) return null;
+  return Math.round((Date.parse(hoje) - Date.parse(dia)) / 86_400_000);
+}
+
 /** "há 3 dias", "hoje", "ontem" — para a lista da caixa de entrada. */
 export function relativeDays(iso: string | null): string {
-  const dias = daysSince(iso);
+  const dias = diasDeCalendarioSP(iso);
   if (dias == null) return "sem contato";
   if (dias <= 0) return "hoje";
   if (dias === 1) return "ontem";
