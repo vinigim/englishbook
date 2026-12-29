@@ -28,7 +28,13 @@ import {
   type Secao,
   type TipoLimite,
 } from "../../fila-do-dia";
-import { ajustarSaudacao, leadDisplayName, respostaEfetiva, temWhatsApp } from "../../leads-shared";
+import {
+  ajustarSaudacao,
+  estadoContato,
+  leadDisplayName,
+  respostaEfetiva,
+  temWhatsApp,
+} from "../../leads-shared";
 import {
   envioSemConfirmacao,
   STATUS_ENVIO_EXPLICACAO,
@@ -219,6 +225,16 @@ export function FilaDoDia({
     );
   }
 
+  // Bloco só de leitura (#200, ideia 1): quem escreveu depois da montagem e
+  // espera resposta nossa. A fila de hoje não muda (ela é montada uma vez).
+  const secaoDe = new Map<string, Secao>();
+  for (const s of secoes) for (const i of s.itens) secaoDe.set(i.leadId, s.secao);
+  const responderamDepois = rows
+    .filter((r) => esperaRespostaDesdeAMontagem(r, fila.gerada_em))
+    .sort((a, b) =>
+      String(b.lead.last_inbound_at ?? "").localeCompare(String(a.lead.last_inbound_at ?? "")),
+    );
+
   const total = secoes.reduce((n, s) => n + s.itens.length, 0);
   const feitos = secoes.reduce((n, s) => n + s.feitos, 0);
   // A primeira seção com pendência abre sozinha: é por onde começar.
@@ -252,6 +268,42 @@ export function FilaDoDia({
       </div>
 
       {limites ? <LimitesDoDia limites={limites} /> : null}
+
+      {responderamDepois.length > 0 ? (
+        <div className="mt-3 border border-accent/40 p-3">
+          <p className="text-sm font-medium text-ink">
+            Responderam depois da montagem ({responderamDepois.length})
+          </p>
+          <p className="text-xs text-muted mt-1">
+            Escreveram depois das {horaSP(fila.gerada_em)} e esperam resposta. Só leitura: a fila
+            do dia continua como foi montada.
+          </p>
+          <ul className="mt-2 space-y-1">
+            {responderamDepois.map((r) => {
+              const secao = secaoDe.get(r.lead.id);
+              return (
+                <li key={r.lead.id} className="text-sm flex items-baseline gap-2">
+                  <Link
+                    href={`/derma-lux/leads/${r.lead.id}`}
+                    onClick={() => marcarLeadAbertoDoRadar(r.lead.id)}
+                    className="truncate text-ink underline-offset-2 hover:underline"
+                  >
+                    {leadDisplayName(r.lead)}
+                  </Link>
+                  <span className="text-[10px] text-muted font-mono shrink-0">
+                    #{r.lead.id.slice(0, 8)}
+                  </span>
+                  <span className="text-xs text-muted shrink-0">
+                    respondeu {horaSP(r.lead.last_inbound_at!)}
+                    {" · "}
+                    {secao ? `na fila: ${SECAO_LABEL[secao]}` : "fora da fila"}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
 
       {total === 0 ? (
         <p className="text-sm text-muted mt-3">Nada na fila hoje.</p>
@@ -712,6 +764,18 @@ function ItemDaFila({
       ) : null}
     </li>
   );
+}
+
+/**
+ * Escreveu depois da montagem e a bola está conosco, com cara de gente: não
+ * é robô da clínica, número errado nem marcado como resposta automática.
+ */
+function esperaRespostaDesdeAMontagem(row: LeadInboxRow, geradaEm: string): boolean {
+  const { lead } = row;
+  if (lead.archived || lead.is_group || lead.numero_errado_em) return false;
+  if (lead.resposta_manual === "automatica" || row.respostaAutomatica) return false;
+  if (!respondeuDepoisDaMontagem(row, geradaEm)) return false;
+  return estadoContato(lead).estado === "devo_responder";
 }
 
 /**

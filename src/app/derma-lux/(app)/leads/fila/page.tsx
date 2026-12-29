@@ -3,6 +3,7 @@ import {
   contarLimitesHoje,
   getFilaDoDia,
   getLeadsInboxPorIds,
+  idsQueEscreveramDesde,
   resolverAusentesDaFila,
 } from "../../../leads-data";
 import { SECOES } from "../../../fila-do-dia";
@@ -31,7 +32,10 @@ export default async function FilaPage() {
   const ids = fila
     ? Array.from(new Set(SECOES.flatMap((s) => (fila.secoes[s] ?? []).map((i) => i.leadId))))
     : [];
-  const rows = await getLeadsInboxPorIds(ids);
+  // Quem escreveu depois da montagem, mesmo fora da fila: o bloco do topo
+  // mostra quem espera resposta (#200, ideia 1).
+  const escreveram = fila ? await idsQueEscreveramDesde(fila.gerada_em) : [];
+  const rows = await getLeadsInboxPorIds(Array.from(new Set([...ids, ...escreveram])));
   const filaResolvida = await resolverAusentesDaFila(
     fila,
     new Set(rows.map((r) => r.lead.id)),
