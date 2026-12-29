@@ -28,7 +28,13 @@ import {
   type Secao,
   type TipoLimite,
 } from "../../fila-do-dia";
-import { ajustarSaudacao, leadDisplayName, respostaEfetiva, temWhatsApp } from "../../leads-shared";
+import {
+  ajustarSaudacao,
+  estadoContato,
+  leadDisplayName,
+  respostaEfetiva,
+  temWhatsApp,
+} from "../../leads-shared";
 import {
   envioSemConfirmacao,
   STATUS_ENVIO_EXPLICACAO,
@@ -40,6 +46,7 @@ import type { LeadInboxRow } from "../../leads-types";
 import {
   gravarSaidasDaFila,
   montarFilaDoDiaAgora,
+  desfazerTiradaDaFila,
   registrarForaDoApp,
   tirarDaFila,
 } from "../../leads-actions";
@@ -78,6 +85,8 @@ export function FilaDoDia({
   const [locais, setLocais] = useState<Record<string, MotivoSaida>>({});
 
   const porId = useMemo(() => new Map(rows.map((r) => [r.lead.id, r])), [rows]);
+  // Declarado antes de `secoes`: o envio pelo Radar já conta como feito (#203).
+  const [ultimoEnvio, setUltimoEnvio] = useState<Record<string, EnvioNaTela>>({});
 
   const secoes = useMemo(() => {
     if (!fila) return [];
@@ -87,7 +96,12 @@ export function FilaDoDia({
         const row = porId.get(item.leadId);
         const gravada = gravadas[item.leadId] ?? null;
         const deduzida = gravada ? null : motivoFeito(row, secao, fila.gerada_em);
-        const motivo = gravada ?? deduzida;
+        // Envio pelo Radar depois da montagem conta na hora (#203): sem isto o
+        // item só virava feito quando a mensagem voltava do WhatsApp e
+        // atualizava a ficha, e o contador ficava atrás dos envios.
+        const peloRadar =
+          gravada || deduzida ? null : envioDepoisDaMontagem(ultimoEnvio[item.leadId], fila.gerada_em);
+        const motivo = gravada ?? deduzida ?? peloRadar?.motivo ?? null;
         const ausente = row ? undefined : (fila.ausentes?.[item.leadId] ?? "nao_encontrado");
         return {
           ...item,
@@ -96,13 +110,15 @@ export function FilaDoDia({
           ausente,
           motivo,
           feito: motivo !== null,
-          aGravar: deduzida,
+          // Envio ainda sem confirmação conta na tela, mas só grava a saída
+          // depois que a Evolution confirmar (pode falhar).
+          aGravar: deduzida ?? (peloRadar?.confirmado ? peloRadar.motivo : null),
           geradaEm: fila.gerada_em,
         };
       });
       return { secao, itens, feitos: itens.filter((i) => i.feito).length };
     }).filter((s) => s.itens.length > 0);
-  }, [fila, porId, locais]);
+  }, [fila, porId, locais, ultimoEnvio]);
 
   // Grava as saídas deduzidas que ainda não estão no banco. Uma vez por item:
   // se a gravação falhar (migração ausente), a tela segue com a dedução.
@@ -125,7 +141,6 @@ export function FilaDoDia({
   // Último envio pelo Radar de cada lead, para a fila mostrar o status real
   // (o mesmo da Evolution). Envio sem confirmação de hoje faz uma conferência
   // dos tiques na Evolution ao abrir, uma vez.
-  const [ultimoEnvio, setUltimoEnvio] = useState<Record<string, EnvioNaTela>>({});
   const carregarEnvios = useCallback(async (conferir: boolean) => {
     try {
       if (conferir) {
@@ -210,6 +225,16 @@ export function FilaDoDia({
     );
   }
 
+  // Bloco só de leitura (#200, ideia 1): quem escreveu depois da montagem e
+  // espera resposta nossa. A fila de hoje não muda (ela é montada uma vez).
+  const secaoDe = new Map<string, Secao>();
+  for (const s of secoes) for (const i of s.itens) secaoDe.set(i.leadId, s.secao);
+  const responderamDepois = rows
+    .filter((r) => esperaRespostaDesdeAMontagem(r, fila.gerada_em))
+    .sort((a, b) =>
+      String(b.lead.last_inbound_at ?? "").localeCompare(String(a.lead.last_inbound_at ?? "")),
+    );
+
   const total = secoes.reduce((n, s) => n + s.itens.length, 0);
   const feitos = secoes.reduce((n, s) => n + s.feitos, 0);
   // A primeira seção com pendência abre sozinha: é por onde começar.
@@ -244,6 +269,42 @@ export function FilaDoDia({
 
       {limites ? <LimitesDoDia limites={limites} /> : null}
 
+      {responderamDepois.length > 0 ? (
+        <div className="mt-3 border border-accent/40 p-3">
+          <p className="text-sm font-medium text-ink">
+            Responderam depois da montagem ({responderamDepois.length})
+          </p>
+          <p className="text-xs text-muted mt-1">
+            Escreveram depois das {horaSP(fila.gerada_em)} e esperam resposta. Só leitura: a fila
+            do dia continua como foi montada.
+          </p>
+          <ul className="mt-2 space-y-1">
+            {responderamDepois.map((r) => {
+              const secao = secaoDe.get(r.lead.id);
+              return (
+                <li key={r.lead.id} className="text-sm flex items-baseline gap-2">
+                  <Link
+                    href={`/derma-lux/leads/${r.lead.id}`}
+                    onClick={() => marcarLeadAbertoDoRadar(r.lead.id)}
+                    className="truncate text-ink underline-offset-2 hover:underline"
+                  >
+                    {leadDisplayName(r.lead)}
+                  </Link>
+                  <span className="text-[10px] text-muted font-mono shrink-0">
+                    #{r.lead.id.slice(0, 8)}
+                  </span>
+                  <span className="text-xs text-muted shrink-0">
+                    respondeu {horaSP(r.lead.last_inbound_at!)}
+                    {" · "}
+                    {secao ? `na fila: ${SECAO_LABEL[secao]}` : "fora da fila"}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
+
       {total === 0 ? (
         <p className="text-sm text-muted mt-3">Nada na fila hoje.</p>
       ) : (
@@ -256,6 +317,12 @@ export function FilaDoDia({
               feitos={f}
               aberta={secao === primeiraAberta}
               aoTirar={(leadId, motivo) => setLocais((m) => ({ ...m, [leadId]: motivo }))}
+              aoDesfazer={(leadId) =>
+                setLocais((m) => {
+                  const { [leadId]: _, ...resto } = m;
+                  return resto;
+                })
+              }
               ultimoEnvio={ultimoEnvio}
               aoEnviar={() => {
                 void carregarEnvios(false);
@@ -437,6 +504,7 @@ function SecaoFila({
   feitos,
   aberta,
   aoTirar,
+  aoDesfazer,
   ultimoEnvio,
   aoEnviar,
 }: {
@@ -445,6 +513,7 @@ function SecaoFila({
   feitos: number;
   aberta: boolean;
   aoTirar: (leadId: string, motivo: MotivoSaida) => void;
+  aoDesfazer: (leadId: string) => void;
   ultimoEnvio: Record<string, EnvioNaTela>;
   aoEnviar: () => void;
 }) {
@@ -467,6 +536,7 @@ function SecaoFila({
             key={item.leadId}
             item={item}
             aoTirar={aoTirar}
+            aoDesfazer={aoDesfazer}
             envio={ultimoEnvio[item.leadId] ?? null}
             aoEnviar={aoEnviar}
           />
@@ -479,11 +549,13 @@ function SecaoFila({
 function ItemDaFila({
   item,
   aoTirar,
+  aoDesfazer,
   envio,
   aoEnviar,
 }: {
   item: ItemTela;
   aoTirar: (leadId: string, motivo: MotivoSaida) => void;
+  aoDesfazer: (leadId: string) => void;
   envio: EnvioNaTela | null;
   aoEnviar: () => void;
 }) {
@@ -507,7 +579,27 @@ function ItemDaFila({
     setAbrirEnvio((v) => !v);
   }
 
+  // Toque errado no "Tirar da fila…" já marcou lead por engano (#203): a
+  // escolha só vale depois de confirmar, e um toque manual pode ser desfeito.
+  const [pedido, setPedido] = useState<MotivoManual | null>(null);
+  const tiradaManual =
+    item.feito && item.motivo != null && (MOTIVOS_MANUAIS as readonly string[]).includes(item.motivo);
+
+  function desfazer() {
+    setErro(null);
+    startSalvar(async () => {
+      const r = await desfazerTiradaDaFila({ leadId: item.leadId });
+      if (!r.ok) {
+        setErro(r.error ?? "Não consegui desfazer.");
+        return;
+      }
+      aoDesfazer(item.leadId);
+      router.refresh();
+    });
+  }
+
   function tirar(motivo: MotivoManual) {
+    setPedido(null);
     setErro(null);
     startSalvar(async () => {
       const r = await tirarDaFila({ leadId: item.leadId, secao: item.secao, motivo });
@@ -594,7 +686,7 @@ function ItemDaFila({
             value=""
             onChange={(e) => {
               const v = e.target.value as MotivoManual;
-              if (v) tirar(v);
+              if (v) setPedido(v);
             }}
             className={cn(
               "shrink-0 text-xs text-muted bg-transparent border border-line px-1 py-0.5 disabled:opacity-50",
@@ -610,6 +702,42 @@ function ItemDaFila({
           </select>
         ) : null}
       </div>
+      {pedido && !item.feito ? (
+        <div className="ml-6 mt-1 flex flex-wrap items-center gap-2 text-xs">
+          <span className="text-ink">
+            Tirar da fila como &ldquo;{MOTIVO_MANUAL_LABEL[pedido]}&rdquo;?
+          </span>
+          <button
+            type="button"
+            disabled={salvando}
+            onClick={() => tirar(pedido)}
+            className="border border-ink px-1.5 py-0.5 text-ink disabled:opacity-50"
+          >
+            {salvando ? "Salvando…" : "Confirmar"}
+          </button>
+          <button
+            type="button"
+            disabled={salvando}
+            onClick={() => setPedido(null)}
+            className="underline text-muted disabled:opacity-50"
+          >
+            Cancelar
+          </button>
+        </div>
+      ) : null}
+      {tiradaManual ? (
+        <div className="ml-6 mt-1 text-xs">
+          <button
+            type="button"
+            disabled={salvando}
+            onClick={desfazer}
+            className="underline text-muted disabled:opacity-50"
+            title="Volta o item para a fila e tira a marca que este toque deixou no lead."
+          >
+            {salvando ? "Desfazendo…" : "Desfazer"}
+          </button>
+        </div>
+      ) : null}
       {erro ? <p className="text-xs text-accent font-medium ml-6">{erro}</p> : null}
       {abrirEnvio && item.row ? (
         <div className="ml-6 mt-1">
@@ -636,6 +764,34 @@ function ItemDaFila({
       ) : null}
     </li>
   );
+}
+
+/**
+ * Escreveu depois da montagem e a bola está conosco, com cara de gente: não
+ * é robô da clínica, número errado nem marcado como resposta automática.
+ */
+function esperaRespostaDesdeAMontagem(row: LeadInboxRow, geradaEm: string): boolean {
+  const { lead } = row;
+  if (lead.archived || lead.is_group || lead.numero_errado_em) return false;
+  if (lead.resposta_manual === "automatica" || row.respostaAutomatica) return false;
+  if (!respondeuDepoisDaMontagem(row, geradaEm)) return false;
+  return estadoContato(lead).estado === "devo_responder";
+}
+
+/**
+ * Envio pelo Radar feito depois da montagem da fila e que não falhou: o item
+ * já está feito (#203). `confirmado` quando a Evolution já deu o tique.
+ */
+function envioDepoisDaMontagem(
+  envio: EnvioNaTela | undefined,
+  geradaEm: string,
+): { motivo: MotivoSaida; confirmado: boolean } | null {
+  if (!envio || envio.status === "falhou") return null;
+  if (new Date(envio.criado_em).getTime() <= new Date(geradaEm).getTime()) return null;
+  return {
+    motivo: "mensagem_enviada",
+    confirmado: envio.status === "enviada" || envio.status === "entregue" || envio.status === "lida",
+  };
 }
 
 /** A última mensagem dele chegou depois que a fila de hoje foi montada. */

@@ -126,6 +126,24 @@ export async function getLeadsInbox(
  * A página da fila usa isto para não baixar a base inteira a cada toque.
  * Lead arquivado fica de fora, como na lista.
  */
+/**
+ * Leads que escreveram depois de `desde` (#200, ideia 1): a página só da
+ * fila os carrega junto, para o bloco "Responderam depois da montagem" ver
+ * também quem está fora da fila de hoje.
+ */
+export async function idsQueEscreveramDesde(desde: string): Promise<string[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("wa_leads")
+    .select("id")
+    .eq("archived", false)
+    .eq("is_group", false)
+    .gt("last_inbound_at", desde)
+    .limit(200);
+  if (error) throw new Error(`leads que escreveram: ${error.message}`);
+  return ((data ?? []) as { id: string }[]).map((r) => r.id);
+}
+
 export async function getLeadsInboxPorIds(ids: string[]): Promise<LeadInboxRow[]> {
   if (ids.length === 0) return [];
   const supabase = await createClient();

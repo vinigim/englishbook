@@ -9,7 +9,7 @@
  * `src/lib/ai/prompt.ts` junto, para as análises antigas não seguirem
  * exibindo a tabela velha.
  */
-export const TABELA_CO2 = `Trabalhamos com locação do Laser de CO2 Fracionado SmartXide Punto (DEKA, Itália) por bloco de horas:
+export const TABELA_CO2 = `Trabalhamos com locação do Laser CO2 Punto da marca Deka (CO2 fracionado, Itália) por bloco de horas:
 
 ⏳ 02 horas - R$ 1.300,00
 ⏳ 03 horas - R$ 1.800,00
