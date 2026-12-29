@@ -402,6 +402,11 @@ function sinaisPorGrupo(linhas: LinhaFila[], dup: Map<string, string>): Map<stri
   return sinais;
 }
 
+/** Número marcado como errado e nenhum Instagram para chamar no lugar. */
+function numeroErradoSemOutroCanal(l: LinhaFila): boolean {
+  return Boolean(l.lead.numero_errado_em) && !instagramDoLead(l.lead);
+}
+
 function retomadaFutura(l: LinhaFila, agora: Date): boolean {
   return Boolean(
     l.lead.snoozed_until && new Date(l.lead.snoozed_until).getTime() > agora.getTime(),
@@ -449,7 +454,10 @@ export function montarFila(
   const semProspeccao = ctx.semProspeccao ?? new Set<string>();
 
   const usados = new Set<string>();
-  const vivos = linhas.filter((l) => !fora(l) && !sairamHoje.has(l.lead.id));
+  // Número errado sem Instagram não tem por onde ser chamado (#203).
+  const vivos = linhas.filter(
+    (l) => !fora(l) && !sairamHoje.has(l.lead.id) && !numeroErradoSemOutroCanal(l),
+  );
 
   // Duplicados: o primeiro do grupo que entrar ocupa a vaga do grupo inteiro.
   // Os grupos saem de TODOS os leads, e não só dos vivos: o duplicado
@@ -480,7 +488,11 @@ export function montarFila(
   // 1. Responder: o mais recente primeiro — quem escreveu ontem ainda está
   // com o assunto na cabeça. Robô da clínica e emoji solto ficam para o fim
   // (seção "automatica"): ninguém está esperando resposta ali.
-  const devoResponder = vivos.filter((l) => estadoContato(l.lead).estado === "devo_responder");
+  // Número errado: quem respondeu foi outra pessoa. Retomada marcada para
+  // depois: o dono já combinou quando voltar a falar (#203).
+  const devoResponder = vivos
+    .filter((l) => estadoContato(l.lead).estado === "devo_responder")
+    .filter((l) => !l.lead.numero_errado_em && !retomadaFutura(l, agora));
   const responder = devoResponder
     .filter((l) => !semGente.has(l.lead.id))
     .filter(livre)
@@ -530,6 +542,8 @@ export function montarFila(
       const e = estadoContato(l.lead);
       return e.estado === "aguardando_ele" && e.canal !== null;
     })
+    // A cadência do WhatsApp não segue num número errado (#203).
+    .filter((l) => !(l.lead.numero_errado_em && estadoContato(l.lead).canal === "whatsapp"))
     // Celular ou @ de média confiança só volta a ser usado depois do aprovar
     // do dono (tela "Qualidade dos dados").
     .filter((l) => {
