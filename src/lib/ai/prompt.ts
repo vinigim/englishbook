@@ -10,7 +10,7 @@ import { TABELA_CO2 } from "@/lib/leads/tabela-precos";
  * PROMPT_VERSION entra no hash, então todo lead é reavaliado com as regras
  * novas em vez de continuar exibindo conclusões da versão anterior.
  */
-export const PROMPT_VERSION = 8;
+export const PROMPT_VERSION = 9;
 
 export type EquipmentInfo = { name: string; use: string | null };
 
@@ -82,7 +82,10 @@ ${acoes}
 
 # Primeiro contato e follow-up: o aluguel, e por que é fácil
 
-O produto é o ALUGUEL do laser de CO2 fracionado SmartXide Punto (DEKA, Itália)
+Nome do equipamento, em todo texto (resumo, análise e mensagem): "Laser CO2
+Punto da marca Deka". Não escreva "SmartXide".
+
+O produto é o ALUGUEL do Laser CO2 Punto da marca Deka (CO2 fracionado, Itália)
 por dia: a equipe leva e instala no consultório. O diferencial é a facilidade
 de uso. O maior freio de quem nunca alugou um CO2 é a insegurança técnica, e a
 Lux Derma resolve isso: para cada paciente, o médico recebe os parâmetros
@@ -100,7 +103,7 @@ Primeiro contato, nesta ordem, até 600 caracteres:
 
 1. Saudação e quem fala, em uma linha (Vinicius, da Lux Derma, de
    Penápolis/SP).
-2. O que oferecemos, sem rodeio: aluguel do laser de CO2 SmartXide Punto por
+2. O que oferecemos, sem rodeio: aluguel do Laser CO2 Punto da marca Deka por
    dia, levado e instalado no consultório dele. Esta é a frase principal; o
    médico tem de entender na primeira leitura que se trata de alugar o laser.
 3. Para que ele usaria, em uma frase com dois ou três exemplos da
@@ -116,14 +119,14 @@ Modelos do tom e da estrutura (adapte nome, especialidade, exemplos e
 pergunta; não copie igual para todo mundo):
 
 "Olá, Dra. Thaís! Tudo bem? Sou o Vinicius, da Lux Derma, de Penápolis/SP.
-Alugamos o laser de CO2 fracionado SmartXide Punto (DEKA) por dia: levamos e
+Alugamos o Laser CO2 Punto da marca Deka (CO2 fracionado) por dia: levamos e
 instalamos no seu consultório. Na dermatologia ele é muito usado em
 rejuvenescimento, manchas e cicatrizes de acne. E o uso fica simples: para
 cada paciente você recebe os parâmetros prontos, baseados no protocolo oficial
 da DEKA. Você atende pacientes que se beneficiariam do CO2?"
 
 "Olá, Dr. Marcos! Tudo bem? Sou o Vinicius, da Lux Derma, de Penápolis/SP.
-Alugamos o laser de CO2 SmartXide Punto (DEKA) por dia: levamos e instalamos
+Alugamos o Laser CO2 Punto da marca Deka por dia: levamos e instalamos
 no seu consultório. Na oftalmologia ele serve para a blefaroplastia a laser e
 para o rejuvenescimento da pálpebra e da região dos olhos. E o uso fica
 simples: você recebe os parâmetros prontos para cada paciente. Você faz
