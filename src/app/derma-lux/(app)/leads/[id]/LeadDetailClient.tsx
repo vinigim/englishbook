@@ -1196,7 +1196,15 @@ export function LeadDetailClient({
                 Este lead ainda não foi analisado.
               </p>
             ) : (
-              <div className="space-y-3 text-sm">
+              <div
+                className={cn("space-y-3 text-sm", atualizandoAnalise && "opacity-40")}
+                aria-busy={atualizandoAnalise}
+              >
+                {atualizandoAnalise ? (
+                  <p className="text-xs text-accent font-medium">
+                    Análise desatualizada, atualizando… O que está abaixo é da versão anterior.
+                  </p>
+                ) : null}
                 {analysis.summary ? (
                   <p className="text-ink">{analysis.summary}</p>
                 ) : null}
@@ -1299,12 +1307,25 @@ export function LeadDetailClient({
               text-base no celular: abaixo de 16px o Safari do iPhone dá zoom
               na página inteira quando o campo recebe foco.
             */}
+            {/*
+              Rascunho da análise antiga enquanto a nova não chega (#200,
+              ideia 2): esmaecido e sem "Copiar", para ninguém mandar texto
+              escrito antes da última mensagem dele.
+            */}
+            {atualizandoAnalise ? (
+              <p className="text-xs text-accent font-medium mb-1">
+                Rascunho da análise anterior. Espere a atualização antes de copiar ou enviar.
+              </p>
+            ) : null}
             <textarea
               value={rascunho}
               onChange={(e) => setRascunho(e.target.value)}
               rows={7}
               placeholder="A mensagem sugerida aparece aqui. Você pode editar antes de enviar."
-              className="w-full px-3 py-2 text-base sm:text-sm bg-paper border border-line focus:border-ink focus:outline-none resize-y"
+              className={cn(
+                "w-full px-3 py-2 text-base sm:text-sm bg-paper border border-line focus:border-ink focus:outline-none resize-y",
+                atualizandoAnalise && "opacity-40",
+              )}
             />
 
             {emNegociacaoQuente({ lead, analysis, rentals: null }) ? (
@@ -1329,7 +1350,7 @@ export function LeadDetailClient({
             ) : null}
 
             <div className="flex flex-wrap items-center gap-2 mt-3">
-              <Button size="sm" onClick={copiar} disabled={!rascunho.trim()}>
+              <Button size="sm" onClick={copiar} disabled={!rascunho.trim() || atualizandoAnalise}>
                 {copiado ? "Copiado!" : "Copiar mensagem"}
               </Button>
 
@@ -1386,7 +1407,7 @@ export function LeadDetailClient({
             {numero && whatsapp !== false ? (
               <EnviarPeloRadar
                 leadId={lead.id}
-                texto={rascunho}
+                texto={atualizandoAnalise ? "" : rascunho}
                 aoMudarEstado={setEnvioRadar}
                 aoEnviar={() => router.refresh()}
               />
