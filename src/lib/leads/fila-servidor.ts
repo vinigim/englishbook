@@ -14,6 +14,7 @@ import {
   type LinhaFila,
   type MotivoSaida,
   type SaidasPorLead,
+  pareceDespedida,
 } from "@/app/derma-lux/fila-do-dia";
 import { semGenteEsperando } from "@/lib/leads/resposta-automatica";
 import { exigirFilaValida } from "@/lib/leads/fila-validacao";
@@ -48,7 +49,7 @@ async function carregarSaidas(
   admin: SupabaseClient,
   linhas: LinhaFila[],
   agora: Date,
-): Promise<SaidasPorLead> {
+): Promise<{ saidas: SaidasPorLead; despedidos: Set<string> }> {
   const corte = agora.getTime() - DIAS_MIN_ENTRE_TOQUES * 86_400_000;
   const respostaPorLead = new Map<string, number | null>();
   for (const { lead } of linhas) {
@@ -63,12 +64,13 @@ async function carregarSaidas(
 
   const ids = [...respostaPorLead.keys()];
   const saidas: SaidasPorLead = new Map();
+  const despedidos = new Set<string>();
   for (let i = 0; i < ids.length; i += LOTE_IDS) {
     const lote = ids.slice(i, i + LOTE_IDS);
     for (let de = 0; ; de += PAGINA) {
       const { data, error } = await admin
         .from("wa_messages")
-        .select("lead_id, sent_at")
+        .select("lead_id, sent_at, body")
         .in("lead_id", lote)
         .eq("direction", "out")
         .order("lead_id", { ascending: true })
@@ -76,9 +78,10 @@ async function carregarSaidas(
         .order("id", { ascending: true })
         .range(de, de + PAGINA - 1);
       if (error) throw new Error(`mensagens enviadas: ${error.message}`);
-      for (const m of (data ?? []) as { lead_id: string; sent_at: string }[]) {
+      for (const m of (data ?? []) as { lead_id: string; sent_at: string; body: string | null }[]) {
         const resposta = respostaPorLead.get(m.lead_id);
         if (resposta != null && new Date(m.sent_at).getTime() <= resposta) continue;
+        if (pareceDespedida(m.body)) despedidos.add(m.lead_id);
         const lista = saidas.get(m.lead_id);
         if (lista) lista.push(m.sent_at);
         else saidas.set(m.lead_id, [m.sent_at]);
@@ -86,7 +89,7 @@ async function carregarSaidas(
       if (!data || data.length < PAGINA) break;
     }
   }
-  return saidas;
+  return { saidas, despedidos };
 }
 
 /**
@@ -291,7 +294,7 @@ export async function gerarFilaDoDia(
     .lte("date", em7);
   if (erroLoc) throw new Error(`locações: ${erroLoc.message}`);
 
-  const [saidasPorLead, semGente, gravadas] = await Promise.all([
+  const [{ saidas: saidasPorLead, despedidos }, semGente, gravadas] = await Promise.all([
     carregarSaidas(admin, linhas, agora),
     carregarSemGente(admin, linhas),
     carregarSaidasDaFila(admin, hoje),
@@ -299,6 +302,7 @@ export async function gerarFilaDoDia(
   const fila = montarFila(linhas, locacoes7d ?? 0, agora, {
     saidasPorLead,
     semGente,
+    despedidos,
     ...gravadas,
   });
 

@@ -36,6 +36,14 @@ export function chaveNome(nome: string): string | null {
   return k.length >= 8 && k.includes(" ") ? k : null;
 }
 
+/**
+ * Tira o título do começo do nome: "Dra Ana Souza" e "Ana Souza" são a mesma
+ * pessoa (#203: o par da fila de 29/12 só diferia no "Dra").
+ */
+export function semTituloNoNome(nome: string): string {
+  return nome.replace(/^\s*(dr|dra|doutor|doutora)\.?\s+/i, "");
+}
+
 export function chaveTelefone(telefone: string | null): string | null {
   const d = (telefone ?? "").replace(/\D/g, "");
   return d.length >= 10 ? d.slice(-8) : null;
@@ -52,7 +60,7 @@ export function chaveInstagram(handle: string | null): string | null {
  */
 export function chaveNomeCidade(nome: string | null, cidade: string | null): string | null {
   // "Dra. Ana Souza" e "Ana Souza" são a mesma pessoa.
-  const semTitulo = (nome ?? "").replace(/^\s*(dr|dra|doutor|doutora)\.?\s+/i, "");
+  const semTitulo = semTituloNoNome(nome ?? "");
   const n = semTitulo ? chaveNome(semTitulo) : null;
   const c = (cidade ?? "")
     .normalize("NFD")
@@ -78,7 +86,7 @@ export function acharDuplicados(leads: LeadDup[]): GrupoDup[] {
   const sinais: [MotivoDup, (l: LeadDup) => string | null][] = [
     ["instagram", (l) => chaveInstagram(l.instagram)],
     ["telefone", (l) => chaveTelefone(l.telefone)],
-    ["nome", (l) => chaveNome(l.nome)],
+    ["nome", (l) => chaveNome(semTituloNoNome(l.nome))],
   ];
 
   for (const [motivo, chave] of sinais) {
