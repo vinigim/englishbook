@@ -1152,6 +1152,73 @@ export async function tirarDaFila(input: unknown): Promise<ActionResult> {
   return { ok: true };
 }
 
+const desfazerSchema = z.object({ leadId: idSchema });
+
+/**
+ * Desfaz o "Tirar da fila…" de hoje (#203): apaga a saída gravada e tira a
+ * marca que ela deixou no lead, só quando a marca é a daquela saída (mesmo
+ * instante). Uma marca mais antiga, de outro dia, fica como está.
+ */
+export async function desfazerTiradaDaFila(input: unknown): Promise<ActionResult> {
+  const supabase = await requireSupabase();
+  if (!supabase) return { ok: false, error: "Sessão expirada. Entre novamente." };
+
+  const parsed = desfazerSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Dados inválidos." };
+  const { leadId } = parsed.data;
+  const dia = hojeSP();
+
+  const { data: saida, error: e1 } = await supabase
+    .from("fila_do_dia_saidas")
+    .select("motivo, criado_em")
+    .eq("dia", dia)
+    .eq("lead_id", leadId)
+    .maybeSingle();
+  if (e1) return { ok: false, error: erroDaSaida(e1.message) };
+  if (!saida) return { ok: false, error: "Nada para desfazer hoje neste lead." };
+  const { motivo, criado_em } = saida as { motivo: string; criado_em: string | null };
+  if (!(MOTIVOS_MANUAIS as readonly string[]).includes(motivo)) {
+    return { ok: false, error: "Esta saída veio de um envio ou resposta, não de um toque." };
+  }
+
+  const { data: lead, error: e2 } = await supabase
+    .from("wa_leads")
+    .select("contato_fora_em, numero_errado_em, resposta_manual")
+    .eq("id", leadId)
+    .maybeSingle();
+  if (e2) return { ok: false, error: erroDaSaida(e2.message) };
+  const l = (lead ?? {}) as {
+    contato_fora_em: string | null;
+    numero_errado_em: string | null;
+    resposta_manual: string | null;
+  };
+  const mesmoInstante = (a: string | null) =>
+    a != null && criado_em != null && new Date(a).getTime() === new Date(criado_em).getTime();
+
+  const volta =
+    motivo === "ja_chamei" && mesmoInstante(l.contato_fora_em)
+      ? { contato_fora_em: null, needs_analysis: true }
+      : motivo === "numero_errado" && mesmoInstante(l.numero_errado_em)
+        ? { numero_errado_em: null }
+        : motivo === "robo" && l.resposta_manual === "automatica"
+          ? { resposta_manual: null }
+          : null;
+  if (volta) {
+    const { error } = await supabase.from("wa_leads").update(volta).eq("id", leadId);
+    if (error) return { ok: false, error: erroDaSaida(error.message) };
+  }
+
+  const { error } = await supabase
+    .from("fila_do_dia_saidas")
+    .delete()
+    .eq("dia", dia)
+    .eq("lead_id", leadId);
+  if (error) return { ok: false, error: erroDaSaida(error.message) };
+
+  revalidateLead(leadId);
+  return { ok: true };
+}
+
 /**
  * "Já chamei por fora" na ficha: mensagem mandada por outro celular ou por
  * ligação, que o WhatsApp do Radar não vê. `false` desfaz um toque errado.
