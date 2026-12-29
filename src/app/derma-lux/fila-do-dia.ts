@@ -191,6 +191,11 @@ export type ContextoFila = {
   sairamHoje?: Set<string>;
   /** Saíram como duplicado ou sem canal em algum dia: fora da prospecção. */
   semProspeccao?: Set<string>;
+  /**
+   * Já receberam a despedida (texto de encerramento) depois da última
+   * resposta: a cadência acabou, mesmo com menos de 4 toques contados.
+   */
+  despedidos?: Set<string>;
 };
 
 export type LinhaFila = {
@@ -280,6 +285,23 @@ export function contarToques(lead: Lead, saidas: string[] | undefined): Toques |
   instantes.sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
   const dias = new Set(instantes.map(diaSP));
   return { n: dias.size, primeiro: instantes[0] };
+}
+
+/**
+ * Texto de despedida da cadência ("passando só pra encerrar meu contato",
+ * "último contato"...). Em 29/12 um lead com a despedida mandada em 21/12
+ * voltou à fila como "despedida": a 1ª mensagem saiu antes de uma resposta
+ * dele que não está mais na base, e só 3 toques foram contados (#203).
+ */
+export function pareceDespedida(texto: string | null | undefined): boolean {
+  if (!texto) return false;
+  const t = texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  return (
+    /\bencerr(ar|ando|o)\b[^.!?]{0,40}\bcontato\b/.test(t) ||
+    /\bultim[oa] (contato|mensagem)\b/.test(t) ||
+    /\bnao (vou|quero|volto a) (mais )?(te |lhe )?(incomodar|insistir)\b/.test(t) ||
+    /\bnao incomodar mais\b/.test(t)
+  );
 }
 
 /** Etapa da PRÓXIMA mensagem, pelo número de toques já dados; null = acabou. */
@@ -452,6 +474,7 @@ export function montarFila(
   const semGente = ctx.semGente ?? new Set<string>();
   const sairamHoje = ctx.sairamHoje ?? new Set<string>();
   const semProspeccao = ctx.semProspeccao ?? new Set<string>();
+  const despedidos = ctx.despedidos ?? new Set<string>();
 
   const usados = new Set<string>();
   // Número errado sem Instagram não tem por onde ser chamado (#203).
@@ -536,6 +559,7 @@ export function montarFila(
   const retomar = vivos
     .filter(livre)
     .filter((l) => !semProspeccao.has(l.lead.id))
+    .filter((l) => !despedidos.has(l.lead.id))
     .filter((l) => situacaoEfetiva(l.lead, l.rentals) !== "cliente")
     .filter((l) => !semPitch(l))
     .filter((l) => {
