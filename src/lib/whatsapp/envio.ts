@@ -550,10 +550,14 @@ export async function atualizarStatusDosEnvios(
   admin: SupabaseClient,
   opts: { leadId?: string | null; paginas?: number } = {},
 ): Promise<{ conferidos: number; atualizados: number; naoEncontrados: number }> {
-  const desde = new Date(Date.now() - 3 * 24 * 60 * 60_000).toISOString();
+  // Na ficha de um lead, até 30 dias: um envio que ficou no relógio além de
+  // 3 dias saía da conferência e o aviso "Envio pendente" não sumia mais
+  // (#212: envio de 23/12 ainda "pendente" em 30/12).
+  const dias = opts.leadId ? 30 : 3;
+  const desde = new Date(Date.now() - dias * 24 * 60 * 60_000).toISOString();
   let q = admin
     .from("wa_envios")
-    .select("id, lead_id, status, provider_message_id, tipo")
+    .select("id, lead_id, status, provider_message_id, tipo, criado_em")
     .not("provider_message_id", "is", null)
     .in("status", ["enviando", "pendente", "enviada", "entregue"])
     .gte("criado_em", desde)
@@ -567,17 +571,25 @@ export async function atualizarStatusDosEnvios(
     status: StatusDoEnvio;
     provider_message_id: string;
     tipo: TipoEnvio;
+    criado_em: string;
   };
   const abertos = new Map(((data ?? []) as Linha[]).map((e) => [e.provider_message_id, e]));
   const resultado = { conferidos: abertos.size, atualizados: 0, naoEncontrados: 0 };
   if (abertos.size === 0) return resultado;
 
   const provider = getWhatsAppProvider();
-  const paginas = Math.min(Math.max(opts.paginas ?? 2, 1), 5);
+  // As páginas vêm da mais recente para a mais antiga. Com envio antigo em
+  // aberto, segue até passar da data dele (no máximo 10 páginas).
+  const maisAntigo = Math.min(
+    ...[...abertos.values()].map((e) => new Date(e.criado_em).getTime()),
+  );
+  const antigo = Date.now() - maisAntigo > 2 * 24 * 60 * 60_000;
+  const paginas = antigo ? 10 : Math.min(Math.max(opts.paginas ?? 2, 1), 5);
   const achados = new Map<string, StatusDoEnvio>();
   const mensagensDoLead: NormalizedMessage[] = [];
   for (let pagina = 1; pagina <= paginas && achados.size < abertos.size; pagina++) {
     const p = await provider.fetchMessagesPage({ page: pagina, pageSize: 100 });
+    const datas = p.mensagens.map((m) => new Date(m.sentAt).getTime()).filter((t) => !Number.isNaN(t));
     for (const m of p.mensagens) {
       const envio = abertos.get(m.providerMessageId);
       if (!envio || m.direction !== "out" || !m.status) continue;
@@ -585,6 +597,8 @@ export async function atualizarStatusDosEnvios(
       if (envio.lead_id) mensagensDoLead.push(m);
     }
     if (p.brutas < 100) break;
+    // Já passou do envio mais antigo em aberto: as próximas são mais velhas.
+    if (datas.length > 0 && Math.min(...datas) < maisAntigo - 60 * 60_000) break;
   }
 
   // A mensagem do lead vai pela ingestão: grava se faltar e anda o status
