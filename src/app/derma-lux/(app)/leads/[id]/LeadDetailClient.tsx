@@ -1618,7 +1618,7 @@ export function LeadDetailClient({
                         desmarcar
                       </button>
                     </>
-                  ) : !lead.instagram_sent_at ? (
+                  ) : (
                     <button
                       type="button"
                       disabled={pendente}
@@ -1627,7 +1627,7 @@ export function LeadDetailClient({
                     >
                       A conta não aceita direct
                     </button>
-                  ) : null}
+                  )}
                 </div>
                 {!lead.instagram_sent_at ? (
                   <p className="text-xs text-muted">
