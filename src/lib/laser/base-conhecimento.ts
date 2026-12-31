@@ -41,7 +41,7 @@ import {
  * antes de tratá-lo como definitivo.
  */
 
-export const KB_VERSAO = 5;
+export const KB_VERSAO = 6;
 
 export const ORIGENS = [
   "protocolo_treinamento",
@@ -553,6 +553,24 @@ São configurações agressivas para cicatriz, em série de casos; não use como
       url: "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC10796705/",
     },
     texto: `Braço CO2 fracionado em cicatrizes: 10–15 W, dwell 600 µs, spacing 700 µm, densidade 3–5%, SmartStack nível 2.`,
+  },
+  {
+    id: "estudo-acne-exvivo-punto-2026",
+    titulo: "Modos de pulso do SmartXide Punto em cicatriz atrófica de acne (ex vivo, 2026)",
+    origem: "estudo",
+    fonte: {
+      label: "Gaston et al., J Cosmet Dermatol 2026 (PubMed 43047415)",
+      url: "https://pubmed.ncbi.nlm.nih.gov/43047415",
+    },
+    texto: `RESSALVA OBRIGATÓRIA: estudo ex vivo, um único doador (pele de mama, fototipo II), caráter exploratório. Os autores dizem que é hipótese, não protocolo. Ao usar este trecho, escreva essa ressalva na recomendação e não deixe que ele pese mais que o protocolo de treinamento.
+Aparelho: SmartXide Punto (DEKA). Variaram potência (5–30 W), dwell (500–2000 µs), stack (1–5) e modo (SmartPulse, DEKAPulse, HighPulse); mediram largura e profundidade da ablação e a alteração do colágeno na histologia.
+Profundidade a 30 W, 1000 µs, sem stack: HighPulse ~936 µm, DEKAPulse ~579 µm, SmartPulse ~323 µm. HighPulse com stack 5: ~2600 µm. DEKAPulse deu a maior zona de colágeno alterado.
+Hipóteses dos autores por tipo:
+- Icepick profunda: HighPulse 30 W, 1000 µs, com stack alto, começando por teste em área pequena; TCA CROSS ou punch como complemento.
+- Rolling: HighPulse passou da profundidade da maioria das rolling no modelo; considerar subcisão antes do laser.
+- Boxcar moderada: DEKAPulse 30 W, 1000 µs; boxcar mais superficial: SmartPulse 30 W, 500–1000 µs.
+- Atrófica superficial: SmartPulse, o modo mais superficial.
+Pele ex vivo não tem perfusão, então a profundidade real pode ser maior ou menor.`,
   },
   {
     id: "estudo-estrias-nct04165226",
