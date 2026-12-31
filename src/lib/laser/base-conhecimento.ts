@@ -559,7 +559,8 @@ São configurações agressivas para cicatriz, em série de casos; não use como
     titulo: "Modos de pulso do SmartXide Punto em cicatriz atrófica de acne (ex vivo, 2026)",
     origem: "estudo",
     fonte: {
-      label: "Gaston et al., J Cosmet Dermatol 2026 (PubMed 43047415)",
+      label:
+        "Gaston et al., Fractional Ablative CO2 Laser Parameters for Atrophic Acne Scar Treatment: An Ex Vivo Study. J Cosmet Dermatol 2026;25(11):e71294. DOI 10.1111/jocd.71294 (PubMed 43047415)",
       url: "https://pubmed.ncbi.nlm.nih.gov/43047415",
     },
     texto: `RESSALVA OBRIGATÓRIA: estudo ex vivo, um único doador (pele de mama, fototipo II), caráter exploratório. Os autores dizem que é hipótese, não protocolo. Ao usar este trecho, escreva essa ressalva na recomendação e não deixe que ele pese mais que o protocolo de treinamento.
