@@ -572,7 +572,10 @@ export function montarFila(
     // do dono (tela "Qualidade dos dados").
     .filter((l) => {
       const canal = estadoContato(l.lead).canal;
-      if (canal === "instagram") return !precisaValidar(l.lead, "instagram");
+      if (canal === "instagram") {
+        // DM bloqueada pela conta (#212): a cadência pelo direct não tem como sair.
+        return !l.lead.instagram_dm_bloqueada_em && !precisaValidar(l.lead, "instagram");
+      }
       return !precisaValidar(l.lead, "celular");
     })
     .map((l) => ({ l, prox: proximoToque(l.lead, saidasPorLead.get(l.lead.id), agora) }))
@@ -605,6 +608,7 @@ export function montarFila(
       temWhatsApp(l.lead) === false &&
       instagramDoLead(l.lead) &&
       !l.lead.instagram_sent_at &&
+      !l.lead.instagram_dm_bloqueada_em &&
       !precisaValidar(l.lead, "instagram") &&
       livre(l)
     ) {

@@ -84,6 +84,12 @@ export type Lead = {
   /** O dono marcou "Segui no Instagram" (0036): conta no limite de follows do dia. */
   instagram_seguido_em?: string | null;
   /**
+   * A conta do lead não aceita direct (só de quem ela segue, ou mensagens
+   * fechadas). Marcado pelo dono (0045); tira o lead da fila do Instagram.
+   * Opcional para não quebrar antes da migração.
+   */
+  instagram_dm_bloqueada_em?: string | null;
+  /**
    * Chaves de telefone que o lead já usou (0031). "Trocar telefone" e a
    * coluna "Telefone anterior" da planilha põem o número velho aqui.
    * Opcionais para não quebrar antes da migração rodar.

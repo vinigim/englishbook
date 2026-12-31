@@ -56,6 +56,7 @@ import {
 import {
   marcarContatoFora,
   marcarInstagramEnviado,
+  marcarDmInstagramBloqueada,
   marcarSeguidoInstagram,
   marcarTipoResposta,
   registerDraftCopied,
@@ -580,6 +581,23 @@ export function LeadDetailClient({
   }
 
   /** "Segui no Instagram": conta no limite de follows do dia, na Fila do dia. */
+  function marcarDmBloqueada(bloqueada: boolean) {
+    executar("mensagem", async () => {
+      const r = await marcarDmInstagramBloqueada(lead.id, bloqueada);
+      if (!r.ok) {
+        return { onde: "mensagem", tipo: "erro", texto: r.error ?? "Não consegui salvar." };
+      }
+      router.refresh();
+      return bloqueada
+        ? {
+            onde: "mensagem",
+            tipo: "info",
+            texto: "Marcado: a conta não aceita direct. O lead sai da fila do Instagram.",
+          }
+        : null;
+    });
+  }
+
   function marcarSeguido(seguido: boolean) {
     executar("mensagem", async () => {
       const r = await marcarSeguidoInstagram(lead.id, seguido);
@@ -1579,6 +1597,36 @@ export function LeadDetailClient({
                     >
                       Segui no Instagram
                     </Button>
+                  )}
+                </div>
+                {/* #212: conta que só aceita direct de quem ela segue. */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {lead.instagram_dm_bloqueada_em ? (
+                    <>
+                      <Badge variant="warning" className="whitespace-nowrap">
+                        DM bloqueada pela conta
+                      </Badge>
+                      <span className="text-xs text-muted">
+                        {dataHora(lead.instagram_dm_bloqueada_em)}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={pendente}
+                        onClick={() => marcarDmBloqueada(false)}
+                        className="text-xs text-muted underline disabled:opacity-50"
+                      >
+                        desmarcar
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={pendente}
+                      onClick={() => marcarDmBloqueada(true)}
+                      className="text-xs text-muted underline disabled:opacity-50"
+                    >
+                      A conta não aceita direct
+                    </button>
                   )}
                 </div>
                 {!lead.instagram_sent_at ? (
