@@ -583,7 +583,10 @@ export async function atualizarStatusDosEnvios(
   const maisAntigo = Math.min(
     ...[...abertos.values()].map((e) => new Date(e.criado_em).getTime()),
   );
-  const antigo = Date.now() - maisAntigo > 2 * 24 * 60 * 60_000;
+  // Só na ficha de um lead e sem número de páginas pedido: a conferência
+  // geral continua em 2 páginas (revisão da Muse no #214).
+  const antigo =
+    !!opts.leadId && opts.paginas == null && Date.now() - maisAntigo > 2 * 24 * 60 * 60_000;
   const paginas = antigo ? 10 : Math.min(Math.max(opts.paginas ?? 2, 1), 5);
   const achados = new Map<string, StatusDoEnvio>();
   const mensagensDoLead: NormalizedMessage[] = [];
