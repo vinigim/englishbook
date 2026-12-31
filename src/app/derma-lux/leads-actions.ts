@@ -1326,6 +1326,36 @@ export async function marcarSeguidoInstagram(id: string, seguido: boolean): Prom
 }
 
 /**
+ * "DM bloqueada": a conta do lead não aceita direct (#212). Tira o lead do
+ * primeiro contato e da cadência pelo Instagram; `false` desfaz. Não mexe na
+ * temperatura: a conta fechada não diz nada sobre o interesse.
+ */
+export async function marcarDmInstagramBloqueada(
+  id: string,
+  bloqueada: boolean,
+): Promise<ActionResult> {
+  const supabase = await requireSupabase();
+  if (!supabase) return { ok: false, error: "Sessão expirada. Entre novamente." };
+  if (!idSchema.safeParse(id).success) return { ok: false, error: "ID inválido." };
+
+  const { error } = await supabase
+    .from("wa_leads")
+    .update({ instagram_dm_bloqueada_em: bloqueada ? new Date().toISOString() : null })
+    .eq("id", id);
+  if (error) {
+    return {
+      ok: false,
+      error: /instagram_dm_bloqueada_em/.test(error.message)
+        ? "Falta rodar a migração 0045 no Supabase."
+        : error.message,
+    };
+  }
+
+  revalidateLead(id);
+  return { ok: true };
+}
+
+/**
  * Directs, follows e contatos novos de WhatsApp feitos fora do app (0037):
  * `+1` grava uma unidade no dia de hoje; `-1` apaga a mais recente do mesmo
  * tipo, hoje. Não mexe em lead nenhum: é só a conta dos limites do dia.
