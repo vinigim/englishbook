@@ -41,7 +41,7 @@ import {
  * antes de tratá-lo como definitivo.
  */
 
-export const KB_VERSAO = 6;
+export const KB_VERSAO = 7;
 
 export const ORIGENS = [
   "protocolo_treinamento",
@@ -60,12 +60,26 @@ export const ORIGEM_LABEL: Record<Origem, string> = {
   regra_conservadora: "Regra conservadora",
 };
 
+export const NIVEIS_EVIDENCIA = ["alta", "moderada", "baixa"] as const;
+export type NivelEvidencia = (typeof NIVEIS_EVIDENCIA)[number];
+
+export const NIVEL_EVIDENCIA_LABEL: Record<NivelEvidencia, string> = {
+  alta: "Evidência alta",
+  moderada: "Evidência moderada",
+  baixa: "Evidência baixa",
+};
+
 export type TrechoBase = {
   id: string;
   titulo: string;
   origem: Origem;
   /** `url` ausente quando a fonte é um documento entregue em mãos. */
   fonte?: { label: string; url?: string };
+  /**
+   * Só nos trechos de estudo: nível de evidência e o tipo de estudo. Vai para
+   * o prompt e aparece na tela ao lado da fonte.
+   */
+  evidencia?: { nivel: NivelEvidencia; desenho: string };
   texto: string;
 };
 
@@ -563,6 +577,7 @@ São configurações agressivas para cicatriz, em série de casos; não use como
         "Gaston et al., Fractional Ablative CO2 Laser Parameters for Atrophic Acne Scar Treatment: An Ex Vivo Study. J Cosmet Dermatol 2026;25(11):e71294. DOI 10.1111/jocd.71294 (PubMed 43047415)",
       url: "https://pubmed.ncbi.nlm.nih.gov/43047415",
     },
+    evidencia: { nivel: "baixa", desenho: "Estudo ex vivo, um doador" },
     texto: `RESSALVA OBRIGATÓRIA: estudo ex vivo, um único doador (pele de mama, fototipo II), caráter exploratório. Os autores dizem que é hipótese, não protocolo. Ao usar este trecho, escreva essa ressalva na recomendação e não deixe que ele pese mais que o protocolo de treinamento.
 Aparelho: SmartXide Punto (DEKA). Variaram potência (5–30 W), dwell (500–2000 µs), stack (1–5) e modo (SmartPulse, DEKAPulse, HighPulse); mediram largura e profundidade da ablação e a alteração do colágeno na histologia.
 Profundidade a 30 W, 1000 µs, sem stack: HighPulse ~936 µm, DEKAPulse ~579 µm, SmartPulse ~323 µm. HighPulse com stack 5: ~2600 µm. DEKAPulse deu a maior zona de colágeno alterado.
@@ -594,6 +609,108 @@ O spacing deste protocolo é bem mais denso do que o de cicatrizes; ele trata s�
     },
     texto: `Uma passada CoolPeel: 5 W, spacing 500 µm, modo HighPulse, para fotoenvelhecimento com discromia difusa e pouco downtime.
 O aparelho do relato foi o SmartXide Tetra PRO com scanner DOT PRO; o princípio (HP, potência baixa) se aplica ao Punto, mas confira a equivalência no aparelho.`,
+  },
+  // --------------------------------------------------------------------------
+  //  Lote Artigos 1 (aprovado em 31/12/2026, #217). Título e PubMed de cada
+  //  artigo foram conferidos no PubMed; os dois que têm texto no PMC
+  //  (Oloruntoba 2026, Yang 2011) foram lidos lá. Nos outros, o tipo de
+  //  estudo e o tamanho vêm da entrega e não do resumo.
+  // --------------------------------------------------------------------------
+  {
+    id: "estudo-punto-hp-fototipos-2026",
+    titulo: "Segurança do SmartXide Punto (HighPulse) na face, fototipos I–IV (2026)",
+    origem: "estudo",
+    fonte: {
+      label:
+        "Oloruntoba AI, Rodrigues M. Safety and Tolerability of Fractional CO2 Lasers for Facial Rejuvenation Across Fitzpatrick Skin Phototypes I–IV: Retrospective Cohort Study. J Cosmet Dermatol 2026. DOI 10.1111/jocd.70917 (PubMed 42121348)",
+      url: "https://pubmed.ncbi.nlm.nih.gov/42121348/",
+    },
+    evidencia: { nivel: "moderada", desenho: "Coorte retrospectiva, 38 pacientes" },
+    texto: `Mesmo aparelho da clínica: SmartXide Punto (DEKA), só no pulso HighPulse, rejuvenescimento facial. 38 pacientes, fototipos I a IV (nenhum V ou VI), um único centro, avaliação sem cegamento.
+O artigo não traz potência, densidade, stack nem número de sessões: use-o para segurança, não para parâmetro.
+Eventos: eritema em 50% e edema em 24%, todos passageiros (até 72 h e 48 h). Nenhuma bolha, hiper ou hipopigmentação ou cicatriz registrada, mas os autores avisam que o registro de rotina pode ter deixado passar casos.
+Dor média 4,8 de 10, sem diferença por anestésico tópico nem por fototipo. Os autores dizem que o estudo não tem poder para afirmar que os fototipos se comportam igual. Não vale para fototipo V–VI.`,
+  },
+  {
+    id: "estudo-estrias-co2-x-1550-2011",
+    titulo: "Estrias: CO2 fracionado × laser não ablativo de 1550 nm (ensaio randomizado, 2011)",
+    origem: "estudo",
+    fonte: {
+      label:
+        "Yang YJ, Lee GY. Treatment of Striae Distensae with Nonablative Fractional Laser versus Ablative CO2 Fractional Laser: A Randomized Controlled Trial. Ann Dermatol 2011;23(4):481-489. DOI 10.5021/ad.2011.23.4.481 (PubMed 22148016)",
+      url: "https://pubmed.ncbi.nlm.nih.gov/22148016/",
+    },
+    evidencia: { nivel: "moderada", desenho: "Ensaio randomizado duplo-cego, meio a meio, 22 pacientes" },
+    texto: `Estrias albas no abdome depois da gravidez, mulheres coreanas de fototipo IV. Cada abdome dividido no umbigo: uma metade com CO2 fracionado (eCO2, Lutronic), a outra com laser não ablativo de 1550 nm.
+CO2: 40–50 mJ, 75–100 spots/cm², modo estático; 3 sessões a cada 4 semanas, com anestésico tópico por 60 min.
+Os dois melhoraram largura e elasticidade, sem diferença significativa entre eles (largura −29,7% com CO2 × −32,4%).
+O CO2 deu mais efeito colateral: hiperpigmentação pós-inflamatória em 82% dos lados tratados com CO2 contra 36%, crosta por ~12 dias contra 3,5, e mais dor. Em fototipo IV ou mais, pese esse risco de HPI antes de escolher o CO2 para estria.
+Aparelho diferente do Punto: os mJ não se traduzem direto em W e µs.`,
+  },
+  {
+    id: "estudo-acne-chapas-2008",
+    titulo: "Cicatriz de acne com CO2 fracionado ablativo (série prospectiva, 2008)",
+    origem: "estudo",
+    fonte: {
+      label:
+        "Chapas AM et al. Successful treatment of acneiform scarring with CO2 ablative fractional resurfacing. Lasers Surg Med 2008 (PubMed 18649382)",
+      url: "https://pubmed.ncbi.nlm.nih.gov/18649382/",
+    },
+    evidencia: { nivel: "moderada", desenho: "Série prospectiva pequena (cerca de 13 pacientes)" },
+    texto: `Um dos primeiros trabalhos com CO2 fracionado ablativo em cicatriz de acne, fototipos I a IV, com 2 a 3 sessões a intervalos de 1 a 2 meses e melhora relatada.
+Não serve de fonte de parâmetro: o aparelho e os números não vêm na entrega. Use como apoio de que o CO2 fracionado é indicado para cicatriz de acne.`,
+  },
+  {
+    id: "estudo-acne-fast-2013",
+    titulo: "FAST: tratamento focal da cicatriz atrófica de acne (série de casos, 2013)",
+    origem: "estudo",
+    fonte: {
+      label:
+        "Focal Acne Scar Treatment (FAST), a new approach to atrophic acne scars: a case series. J Drugs Dermatol 2013 (PubMed 24085053)",
+      url: "https://pubmed.ncbi.nlm.nih.gov/24085053/",
+    },
+    evidencia: { nivel: "baixa", desenho: "Série de casos pequena" },
+    texto: `Técnica focal: o CO2 fracionado é aplicado só sobre cada cicatriz atrófica, em vez da face inteira. Série de poucos casos, sem números de parâmetro na entrega.
+Use como apoio para tratar a cicatriz isolada (ver também as lesões focais do protocolo), não como fonte de energia ou densidade.`,
+  },
+  {
+    id: "estudo-cicatriz-cancer-pele-2025",
+    titulo: "CO2 fracionado em cicatriz de cirurgia de câncer de pele (retrospectivo, 2025)",
+    origem: "estudo",
+    fonte: {
+      label:
+        "The role of fractional CO2 laser therapy in post-surgical skin cancer scarring. J Cosmet Laser Ther 2025 (PubMed 41702607)",
+      url: "https://pubmed.ncbi.nlm.nih.gov/41702607/",
+    },
+    evidencia: { nivel: "moderada", desenho: "Análise retrospectiva de um centro (cerca de 22 casos)" },
+    texto: `Cicatrizes de cirurgia de câncer de pele tratadas com CO2 fracionado, com melhora nas escalas de cicatriz segundo os autores. A entrega não traz os parâmetros.
+Apoia a indicação em cicatriz cirúrgica (ver "ind-cicatriz-cirurgica"). Antes de tratar, confirme com o médico que a área está livre de doença.`,
+  },
+  {
+    id: "estudo-atrofia-vulvovaginal-2014",
+    titulo: "CO2 microablativo na atrofia vulvovaginal (estudo piloto, 2014) — aplicação limitada",
+    origem: "estudo",
+    fonte: {
+      label:
+        "Salvatore S et al. A 12-week treatment with fractional CO2 laser for vulvovaginal atrophy: a pilot study. Climacteric 2014 (PubMed 24605832)",
+      url: "https://pubmed.ncbi.nlm.nih.gov/24605832/",
+    },
+    evidencia: { nivel: "moderada", desenho: "Estudo piloto sem grupo controle (cerca de 50 mulheres)" },
+    texto: `APLICAÇÃO LIMITADA: o equipamento da clínica não tem a ponteira vaginal (V2LR). Não apresente este estudo como aplicável ao aparelho atual; se a queixa for vulvovaginal, diga que o caso pede a ponteira própria.
+Mulheres na pós-menopausa com atrofia vulvovaginal, 3 aplicações em 12 semanas, com melhora relatada no índice de saúde vaginal.`,
+  },
+  {
+    id: "estudo-pdt-ak-revisao-2026",
+    titulo: "Laser antes da terapia fotodinâmica em queratose actínica (revisão de escopo, 2026)",
+    origem: "estudo",
+    fonte: {
+      label:
+        "Boostani S et al. Advances in enhancing photodynamic therapy for actinic keratoses and field-damage with laser pretreatments: A scoping review. Photodiagnosis Photodyn Ther 2026 (PubMed 42492748)",
+      url: "https://pubmed.ncbi.nlm.nih.gov/42492748/",
+    },
+    evidencia: { nivel: "moderada", desenho: "Revisão de escopo" },
+    texto: `Revisão de estudos que usaram laser antes da terapia fotodinâmica em queratose actínica e campo cancerizável; parte deles usou CO2 fracionado ablativo para aumentar a penetração do fotossensibilizante.
+Os parâmetros variam entre os estudos incluídos. Apoia o uso descrito em "ind-outras"; lesão suspeita de carcinoma continua pedindo biópsia antes.`,
   },
 
   // ==========================================================================
@@ -685,8 +802,11 @@ export function trechoPorId(id: string): TrechoBase | undefined {
 export function baseParaPrompt(): string {
   return BASE_CONHECIMENTO.map((t) => {
     const fonte = t.fonte ? `\nfonte: ${t.fonte.label}` : "";
+    const evidencia = t.evidencia
+      ? `\nevidencia: ${t.evidencia.nivel} (${t.evidencia.desenho})`
+      : "";
     return `<trecho id="${t.id}" origem="${t.origem}">
-titulo: ${t.titulo}${fonte}
+titulo: ${t.titulo}${fonte}${evidencia}
 ${t.texto}
 </trecho>`;
   }).join("\n\n");

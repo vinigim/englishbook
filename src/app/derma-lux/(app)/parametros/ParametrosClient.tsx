@@ -40,7 +40,13 @@ import {
   rotuloLocacao,
 } from "./Locacao";
 
-export type FonteInfo = { titulo: string; origem: string; url: string | null };
+export type FonteInfo = {
+  titulo: string;
+  origem: string;
+  url: string | null;
+  /** "Evidência moderada · Coorte retrospectiva…" nos estudos, null no resto. */
+  evidencia: string | null;
+};
 
 const DATA_HORA = new Intl.DateTimeFormat("pt-BR", {
   timeZone: "America/Sao_Paulo",
@@ -514,6 +520,7 @@ function Resultado({
             return (
               <li key={id} className="flex flex-wrap items-center gap-2">
                 <Badge variant="neutral">{f.origem}</Badge>
+                {f.evidencia ? <Badge variant="neutral">{f.evidencia}</Badge> : null}
                 {f.url ? (
                   <a
                     href={f.url}

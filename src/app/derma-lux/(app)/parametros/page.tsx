@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import {
   BASE_CONHECIMENTO,
   ORIGEM_LABEL,
+  NIVEL_EVIDENCIA_LABEL,
 } from "@/lib/laser/base-conhecimento";
 import { listarConsultas, listarLocacoes } from "@/lib/laser/consultas";
 import { AulaParametros } from "./AulaParametros";
@@ -37,6 +38,9 @@ export default async function ParametrosPage() {
         titulo: t.titulo,
         origem: ORIGEM_LABEL[t.origem],
         url: t.fonte?.url ?? null,
+        evidencia: t.evidencia
+          ? `${NIVEL_EVIDENCIA_LABEL[t.evidencia.nivel]} · ${t.evidencia.desenho}`
+          : null,
       },
     ]),
   );
